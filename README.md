@@ -77,6 +77,7 @@ Key takeaways and honest caveats:
 | One Sharpe ratio | `iid_normal` (Lo 2002), `exact_nct` (noncentral $t$), `mertens` (Mertens/Opdyke), `ar1` (LZL 2025), `hac` & `hac_pw` (QS kernel, Andrews bandwidth, optional Andrews–Monahan prewhitening), `boot_ts` (studentized circular block bootstrap); PSR (`variance_at="observed"` BLdP 2012 and `"null"` LZL 2025), MinTRL, critical SR, power, Lo (2002) annualization |
 | Two Sharpe ratios | Jobson–Korkie–Memmel (`jkm_test`), Ledoit–Wolf HAC (`lw_hac_test`), Ledoit–Wolf studentized block bootstrap (`lw_boot_test`), block-size calibration (LW Algorithm 3.1, `calibrate_block`) |
 | Many strategies | Deflated Sharpe ratio (`deflated_sharpe_ratio`, `dsr_test`) with Gumbel and exact equicorrelated expected maximum, implied trials, pFDR/oFDR, Holm, Benjamini–Hochberg, Romano–Wolf stepdown (`romano_wolf`), model confidence set (via `arch`), CSCV probability of backtest overfitting and empirical stochastic dominance (`sharpecheck.pbo`, [docs/pbo.md](docs/pbo.md)) |
+| Exact ledger & audit | Exact `Fraction` portfolio accounting (`PortfolioLedger`, `Trade`) and return-series reference (`evaluate_returns`) with certified rational/`Decimal`/`float64` enclosures (`Enclosure`), plus exact convention-divergence audit across Sharpe, Sortino, drawdown, CAGR, annualization, and `float64` drift (`audit_conventions`, `audit_ken_french`, [docs/ledger.md](docs/ledger.md)) |
 | Validation | Checkpointed, resumable Monte Carlo runner with hashed per-unit seeds, coverage/size/variance tables, Wilson intervals, Holm flags, and publication figures (`coverage_heatmap.png`, `lw_table1_comparison.png`, `dsr_fwer.png`) |
 | Application | Rolling 1/N vs inverse-volatility, sample GMV, Ledoit–Wolf GMV, and HRP backtest on Kenneth R. French Data Library series with joint Romano–Wolf inference |
 
@@ -145,8 +146,24 @@ LW bootstrap 95% interval: [-0.2027, 0.0351] (block 6, 4999 resamples)
 ```
 
 Add `--json` for strict machine-readable JSON output (`NaN` serialized as `null`). Other
-subcommands: `sharpecheck mc run|pilot|report`, `sharpecheck data fetch`, and
-`sharpecheck portfolio run|report`.
+subcommands: `sharpecheck ledger metrics|audit`, `sharpecheck mc run|pilot|report`,
+`sharpecheck data fetch`, and `sharpecheck portfolio run|report`.
+
+## Exact rational reference & convention audit
+
+`sharpecheck.ledger` computes portfolio accounting (cash, positions, bps fees, fixed
+commissions, turnover) and return-series metrics (cumulative return, CAGR, arithmetic and
+geometric mean, volatility, Sharpe, Sortino, Calmar, max drawdown, and Omega) in exact
+`fractions.Fraction` arithmetic with certified rational, `Decimal`, and IEEE-754 `float64`
+enclosures for irrational quantities ([docs/ledger.md](docs/ledger.md)).
+
+Audited across 36 Ken French portfolios over 100 years (1926–2026, 1,204 monthly returns),
+naive `float64` compounding drifts by at most 44 ULPs ($6.1 \times 10^{-15}$ relative),
+whereas unlabeled convention choices distort reported metrics by **20% to 333%** (e.g.,
+-35.8% median Sortino bias from negative-only denominators and +141.7% median drawdown
+overstatement from additive log drawdowns):
+
+![Exact convention distortions on 36 Ken French portfolios](docs/figures/ledger_convention_audit.png)
 
 ## Validation & reproduction
 

@@ -1,0 +1,159 @@
+{
+  "start_month": "1926-07",
+  "end_month": "2026-10",
+  "nobs": 1204,
+  "calendar_days": 36648,
+  "section": "value-weighted",
+  "n_portfolios": 36,
+  "datasets": [
+    "ff3",
+    "ind10",
+    "ff25"
+  ],
+  "data_manifest": {
+    "ind10": {
+      "file": "10_Industry_Portfolios_CSV.zip",
+      "sha256": "33f09b685ca024356d8240c4e9c7be3d4c445687a275714b9b94d64aefbb1ad1",
+      "vintage": "202610"
+    },
+    "ff25": {
+      "file": "25_Portfolios_5x5_CSV.zip",
+      "sha256": "2620276e6c6bc05e53ced0e329e4285ade808c5f27e195e4bf4615a87e1b1e81",
+      "vintage": "202610"
+    },
+    "ff3": {
+      "file": "F-F_Research_Data_Factors_CSV.zip",
+      "sha256": "f1a8f8fbe751f733e5d4382744cbf0732160a288f10af8aba400867d8fa029ba",
+      "vintage": "202610"
+    }
+  },
+  "conventions": {
+    "sortino_neg_only": {
+      "metric": "Annualized Sortino",
+      "reference_label": "full-N LPM2 (Sortino-Price)",
+      "alternative_label": "negative-only denominator (N_-)",
+      "n_portfolios": 36,
+      "rel_diff_pct_min": -37.25546178023174,
+      "rel_diff_pct_median": -35.751210309110206,
+      "rel_diff_pct_max": -31.254719280066517,
+      "abs_diff_min": -0.3473044309241673,
+      "abs_diff_max": -0.08989878678616504
+    },
+    "sortino_neg_centered": {
+      "metric": "Annualized Sortino",
+      "reference_label": "full-N LPM2 (Sortino-Price)",
+      "alternative_label": "negative-only centered std (ddof=1)",
+      "n_portfolios": 36,
+      "rel_diff_pct_min": -14.42909051039933,
+      "rel_diff_pct_median": -10.385622870837931,
+      "rel_diff_pct_max": -1.7364332374644458,
+      "abs_diff_min": -0.11241452422235197,
+      "abs_diff_max": -0.004994549462576209
+    },
+    "ddof1_vs_ddof0_sharpe": {
+      "metric": "Annualized Sharpe",
+      "reference_label": "ddof=0",
+      "alternative_label": "ddof=1",
+      "n_portfolios": 36,
+      "rel_diff_pct_min": -0.04153686575874311,
+      "rel_diff_pct_median": -0.04153686575874311,
+      "rel_diff_pct_max": -0.04153686575874311,
+      "abs_diff_min": -0.00021263640703522648,
+      "abs_diff_max": -6.904644102736837e-05
+    },
+    "ddof1_vs_ddof0_vol": {
+      "metric": "Annualized Volatility",
+      "reference_label": "ddof=0",
+      "alternative_label": "ddof=1",
+      "n_portfolios": 36,
+      "rel_diff_pct_min": 0.04155412604029368,
+      "rel_diff_pct_median": 0.04155412604029368,
+      "rel_diff_pct_max": 0.04155412604029368,
+      "abs_diff_min": 6.565657709442796e-05,
+      "abs_diff_max": 0.0001705299063737987
+    },
+    "sharpe_const_rf": {
+      "metric": "Annualized Sharpe",
+      "reference_label": "per-period excess (r_t - rf_t)",
+      "alternative_label": "mean-rf shortcut with sd(r)",
+      "n_portfolios": 36,
+      "rel_diff_pct_min": -0.013699008823206767,
+      "rel_diff_pct_median": 0.14536718193924672,
+      "rel_diff_pct_max": 0.22495760308746815,
+      "abs_diff_min": -5.350585754504681e-05,
+      "abs_diff_max": 0.0009956003306842616
+    },
+    "sharpe_cagr_rf": {
+      "metric": "Annualized Sharpe",
+      "reference_label": "per-period excess (r_t - rf_t)",
+      "alternative_label": "CAGR-rf shortcut ((CAGR-rf)/vol)",
+      "n_portfolios": 36,
+      "rel_diff_pct_min": -109.77814554207082,
+      "rel_diff_pct_median": -20.406760047138835,
+      "rel_diff_pct_max": -10.121652460875188,
+      "abs_diff_min": -0.18248344245061346,
+      "abs_diff_max": -0.05161178942916492
+    },
+    "sharpe_log_returns": {
+      "metric": "Annualized Sharpe",
+      "reference_label": "simple excess returns",
+      "alternative_label": "log excess returns ln((1+r)/(1+rf))",
+      "n_portfolios": 36,
+      "rel_diff_pct_min": -110.21439907352897,
+      "rel_diff_pct_median": -23.922984364291477,
+      "rel_diff_pct_max": -15.899304789872545,
+      "abs_diff_min": -0.18320862364044518,
+      "abs_diff_max": -0.08107288548554463
+    },
+    "drawdown_log_additive": {
+      "metric": "Max Drawdown",
+      "reference_label": "simple wealth drawdown",
+      "alternative_label": "additive log-return drawdown -ln(1-MDD)",
+      "n_portfolios": 36,
+      "rel_diff_pct_min": 64.94897805060498,
+      "rel_diff_pct_median": 141.6853892165567,
+      "rel_diff_pct_max": 333.1911100729281,
+      "abs_diff_min": 0.433495686394826,
+      "abs_diff_max": 3.285391603239554
+    },
+    "annualize_365_vs_252": {
+      "metric": "Annualized Sharpe",
+      "reference_label": "sqrt(252) trading-day scaling",
+      "alternative_label": "sqrt(365) calendar-day scaling",
+      "n_portfolios": 36,
+      "rel_diff_pct_min": 20.350018629524875,
+      "rel_diff_pct_median": 20.350018629524875,
+      "rel_diff_pct_max": 20.350018629524875,
+      "abs_diff_min": 0.1550179657595725,
+      "abs_diff_max": 0.4773955438479403
+    },
+    "cagr_calendar_vs_periods": {
+      "metric": "CAGR",
+      "reference_label": "equal periods (T/12)",
+      "alternative_label": "calendar days (36648/365)",
+      "n_portfolios": 36,
+      "rel_diff_pct_min": -0.07732528006361512,
+      "rel_diff_pct_median": -0.0756355638463361,
+      "rel_diff_pct_max": -0.07278788210748369,
+      "abs_diff_min": -0.00012396909285766603,
+      "abs_diff_max": -1.9083075401151828e-05
+    },
+    "float64_wealth_drift": {
+      "metric": "Terminal Wealth",
+      "reference_label": "exact Fraction compounding",
+      "alternative_label": "naive float64 compounding",
+      "n_portfolios": 36,
+      "rel_diff_pct_min": -3.9605747411335547e-13,
+      "rel_diff_pct_median": -8.741213231778202e-16,
+      "rel_diff_pct_max": 6.102708358893867e-13,
+      "abs_diff_min": -1.0540146512593055e-08,
+      "abs_diff_max": 2.5450851767242217e-09
+    }
+  },
+  "float64_drift_summary": {
+    "max_abs_ulp": 44,
+    "max_abs_rel_error": 6.102708358893867e-15,
+    "max_abs_dollar_drift_per_million": 0.010540146512593055,
+    "max_exact_wealth": 3015519.9103344996
+  }
+}

@@ -10,6 +10,17 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 
+from sharpecheck.ledger import (
+    ConventionAuditResult,
+    DrawdownResult,
+    Enclosure,
+    LedgerHistory,
+    PerformanceSummary,
+    PortfolioLedger,
+    Trade,
+    audit_conventions,
+    evaluate_returns,
+)
 from sharpecheck.results import SharpeInterval, TestResult
 
 try:
@@ -17,4 +28,17 @@ try:
 except PackageNotFoundError:  # pragma: no cover - running from a source tree without install
     __version__ = "0.0.0"
 
-__all__ = ["SharpeInterval", "TestResult", "__version__"]
+__all__ = [
+    "ConventionAuditResult",
+    "DrawdownResult",
+    "Enclosure",
+    "LedgerHistory",
+    "PerformanceSummary",
+    "PortfolioLedger",
+    "SharpeInterval",
+    "TestResult",
+    "Trade",
+    "__version__",
+    "audit_conventions",
+    "evaluate_returns",
+]
