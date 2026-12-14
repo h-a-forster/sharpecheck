@@ -5,6 +5,34 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `configs/mc_quick.toml` and `results/mc-quick/`: upgraded `coverage.boot_reps` from 500 to
+  2,000 (equal 0.49 pp SE and Holm power across all seven coverage methods) and `dsr.reps`
+  from 1,000 to 2,000.
+- `montecarlo.report`: upgraded `coverage_heatmap.png` layout and contrast, added
+  `lw_table1_comparison.png` and `dsr_fwer.png`, and parameterized coverage flagging by the
+  configured `level`.
+
+### Fixed
+
+- `hac.andrews_bandwidth` and `hac.long_run_cov`: near-constant columns (floating-point
+  residuals after demeaning) are now zeroed/ignored via `corrected_mean` and `zero_variance`
+  instead of inflating the bandwidth or corrupting VAR(1) prewhitening.
+- `single.min_track_record_length`, `critical_sr`, and `power`: return `nan` instead of
+  negative values or `math domain error` when the LZL AR(1) variance formula is non-positive;
+  `nct_interval` validates `nobs >= 2`.
+- `deflated.max_normal_moments` and `expected_max_sr`: log-space `log_ndtr` quadrature with
+  mode-centered bounds and `norm.isf` for Gumbel quantiles prevent overflow/negative variance
+  at very large `n_trials`; `var_max_sr` validates `var_sr >= 0`.
+- `bootstrap.calibrate_block`: validates against constant columns, caps fitted VAR(1)
+  singular values at `0.97`, and avoids redundant HAC fits across candidate block sizes.
+- `multiple.romano_wolf`: raises `ValueError` on empty (`B = 0`) bootstrap arrays.
+- `montecarlo.report.wilson_interval`: returns exact `0.0` at 0 successes and `1.0` at
+  `trials` successes.
+- `cli`: `sharpecheck sr --level` now applies `alpha = 1 - level` to MinTRL as well as to the
+  confidence intervals.
+
 ## [0.1.0] - 2026-10-30
 
 First release. Release notes: `docs/release-notes-0.1.0.md`.

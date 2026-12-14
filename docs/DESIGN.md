@@ -772,3 +772,16 @@ quantity, the code docstring says the same.
     Unit results do not depend on the worker count (section 9, M5), and the config hash is
     unchanged, so existing run stores resume. `[run] workers` is validated and hashed but
     not used: `--workers` decides.
+18. **Quick-profile replication upgrade and numerical hardening (2026-12-14).**
+    `configs/mc_quick.toml` now runs `boot_ts` on all 2,000 coverage replications per cell
+    (equal Holm power and 0.49 pp SE across all seven methods) and `dsr` on 2,000
+    replications per cell (restoring section 6.4). `mc report` now also generates
+    `lw_table1_comparison.png` and `dsr_fwer.png`, uses the configured `level` for coverage
+    flagging, and clamps exact `0`/`1` Wilson endpoints. Numerical edge-case fixes:
+    `hac.andrews_bandwidth` and `hac.long_run_cov` ignore near-constant columns via
+    `corrected_mean`/`zero_variance`; `single.min_track_record_length`, `critical_sr` and
+    `power` return `nan` when the LZL AR(1) variance term is non-positive; `deflated`
+    computes `max_normal_moments` in log-space via `log_ndtr` and Gumbel quantiles via `isf`;
+    `bootstrap.calibrate_block` rejects constant columns and caps VAR(1) singular values at
+    0.97; `multiple.romano_wolf` rejects empty bootstrap matrices; `sharpecheck sr --level`
+    passes `1 - level` to MinTRL.

@@ -99,7 +99,7 @@ watch the progress log.
 
 ## Status and next steps
 
-Updated: 2026-11-06.
+Updated: 2026-12-14.
 
 Done:
 - Scaffold: package layout with typed stubs, CI, hygiene files, configs.
@@ -180,6 +180,15 @@ Done:
   regenerate byte for byte, LW Table 1 matches the journal PDF. Fixes for constant series,
   `ofdr`, `--json`, the zero bandwidth, unknown experiments, ignored portfolio options and
   the stale README example: `docs/release-notes-0.1.0.md`.
+- Numerical hardening & `mc-quick` upgrade (2026-12-14): fixed near-constant columns in HAC
+  bandwidth/prewhitening, non-positive AR(1) variance in `min_track_record_length`/`critical_sr`/
+  `power`, large-N `max_normal_moments`/`expected_max_sr`, `calibrate_block` stability and
+  constant-column validation, `romano_wolf` empty bootstrap validation, `wilson_interval`
+  exact endpoints, `coverage_table` level parameterization, and CLI `--level` MinTRL;
+  upgraded `mc-quick` to `boot_reps = 2000` (equal power across all 7 coverage methods) and
+  `dsr.reps = 2000`, regenerated `results/mc-quick/` (1,128 units, 39.9 wall-min on 4 workers,
+  266/630 Holm flags, LW Table 1 34/36), added `lw_table1_comparison.png` and `dsr_fwer.png`,
+  and refreshed `README.md` and `REPORT.md`.
 
 Open questions recorded for later milestones:
 - LW 2008 VAR DGPs: "mean 1, variance 1" read as the stationary law (DESIGN 6.3.2). The
