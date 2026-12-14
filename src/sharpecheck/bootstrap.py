@@ -223,6 +223,7 @@ def calibrate_block(
     n_boot`` resamples; for empirical applications only, never inside the Monte Carlo.
     """
     from sharpecheck.compare import lw_hac_se
+    from sharpecheck.hac import AR_CAP
 
     check_level(level)
     a = as_float_2d(x, "x", min_rows=10)
@@ -231,12 +232,18 @@ def calibrate_block(
     t = a.shape[0]
     rng = np.random.default_rng(seed)
     delta_hat, _ = lw_hac_se(a[:, 0], a[:, 1], prewhiten=True)
+    if not math.isfinite(delta_hat):
+        raise ValueError("x has a constant column; Sharpe ratio difference is undefined")
     mu = a.mean(axis=0)
     y0, y1 = a[:-1] - mu, a[1:] - mu
     coef, *_ = np.linalg.lstsq(y0, y1, rcond=None)
     amat = coef.T
+    u, sv, vt = np.linalg.svd(amat)
+    if np.any(sv > AR_CAP):
+        amat = u @ np.diag(np.minimum(sv, AR_CAP)) @ vt
     resid = y1 - y0 @ amat.T
     hits = {b: 0 for b in candidates}
+    need_hac = any(b > 1 for b in candidates if b <= t)
     for _ in range(n_pseudo):
         e = resid[_stationary_indices(t - 1, 5.0, rng)]
         z = np.empty_like(a)
@@ -246,15 +253,30 @@ def calibrate_block(
         pseudo = z + mu
         # Benchmark in column 0, so delta = SR(col 1) - SR(col 0); flip to SR_1 - SR_2.
         pair = pseudo[:, ::-1]
+        if need_hac:
+            d_val, se_hac = lw_hac_se(pair[:, 1], pair[:, 0], prewhiten=True)
+        else:
+            s1, s2 = float(pseudo[:, 0].std()), float(pseudo[:, 1].std())
+            if s1 <= 0 or s2 <= 0:
+                continue
+            d_val = float(pseudo[:, 0].mean() / s1 - pseudo[:, 1].mean() / s2)
+            se_hac = math.nan
+        if not math.isfinite(d_val):
+            continue
+        se_iid = float(iid_se_diff(pair)[0]) if 1 in candidates else math.nan
+        d_arr = np.array([d_val])
         for b in candidates:
             if b > t:
                 continue
-            d, s, ts = studentized_diff_boot(pair, b, n_boot, rng)
-            ts = np.abs(ts[:, 0][np.isfinite(ts[:, 0])])
-            if ts.size == 0 or not np.isfinite(s[0]):
+            s0 = se_iid if b == 1 else se_hac
+            if not (math.isfinite(s0) and s0 > 0):
+                continue
+            ts = np.abs(diff_tstar(pair, b, n_boot, rng, d_arr)[:, 0])
+            ts = ts[np.isfinite(ts)]
+            if ts.size == 0:
                 continue
             q = float(np.quantile(ts, level))
-            hits[b] += int(abs(d[0] - delta_hat) <= q * s[0])
+            hits[b] += int(abs(d_val - delta_hat) <= q * s0)
     g = {b: hits[b] / n_pseudo for b in candidates}
     best = min(candidates, key=lambda b: (abs(g[b] - level), b))
     return best, g

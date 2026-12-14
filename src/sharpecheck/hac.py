@@ -12,7 +12,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from sharpecheck._validation import FloatArray, as_float_2d
+from sharpecheck._validation import FloatArray, as_float_2d, corrected_mean, zero_variance
 
 Kernel = Literal["bartlett", "parzen", "qs"]
 
@@ -60,16 +60,21 @@ def andrews_bandwidth(y: ArrayLike, kernel: Kernel = "qs") -> float:
     arr = np.asarray(y, dtype=np.float64)
     a = as_float_2d(arr.reshape(arr.shape[0], -1) if arr.ndim else arr, "y", min_rows=3)
     t = a.shape[0]
-    a = a - a.mean(axis=0)
+    mu = corrected_mean(a, axis=0)
+    a = a - mu
+    var = np.mean(a * a, axis=0)
+    const = zero_variance(var, mu)
     num1 = num2 = den = 0.0
-    for col in a.T:
+    for idx, col in enumerate(a.T):
+        if const[idx]:
+            continue
         x0, x1 = col[:-1], col[1:]
         ss = float(x0 @ x0)
         if not ss > 0:
             continue
         rho = float(np.clip((x0 @ x1) / ss, -AR_CAP, AR_CAP))
         e = x1 - rho * x0
-        s2 = float(np.mean(e * e)) / float(np.mean(col * col))
+        s2 = float(np.mean(e * e)) / float(var[idx])
         s4 = s2 * s2
         num1 += 4 * rho**2 * s4 / ((1 - rho) ** 6 * (1 + rho) ** 2)
         num2 += 4 * rho**2 * s4 / (1 - rho) ** 8
@@ -145,12 +150,16 @@ def long_run_cov(
         raise ValueError(f"dof_adjust must be in [0, T), got {dof_adjust}")
     if bandwidth is not None and not bandwidth > 0:
         raise ValueError(f"bandwidth must be positive, got {bandwidth}")
-    a = a - a.mean(axis=0)
+    mu = corrected_mean(a, axis=0)
+    a = a - mu
     # Work on standardised columns and scale back at the end, so the estimate is
     # equivariant under rescaling a column (the singular-value cap is not otherwise).
-    sd = a.std(axis=0)
-    sd = np.where(sd > 0, sd, 1.0)
-    a = a / sd
+    # Near-constant columns (variance zero up to rounding of the mean) are zeroed out so
+    # rounding noise is never amplified to unit variance or fed into VAR(1) prewhitening.
+    var = np.mean(a * a, axis=0)
+    const = zero_variance(var, mu)
+    sd = np.where(const, 0.0, np.sqrt(var))
+    a = np.where(const, 0.0, a / np.where(const, 1.0, sd))
     scale: FloatArray = t / (t - dof_adjust) * np.outer(sd, sd)
     if not prewhiten:
         bw = andrews_bandwidth(a, kernel) if bandwidth is None else float(bandwidth)

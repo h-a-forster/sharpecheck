@@ -137,14 +137,17 @@ def _cmd_sr(args: argparse.Namespace) -> int:
         rows.append(ci.to_dict())
     psr_o = psr_test(x, args.sr0, variance_at="observed")
     psr_n = psr_test(x, args.sr0, variance_at="null")
+    alpha = 1.0 - args.level
     out = {
         "column": col,
         "moments": m.__dict__,
         "intervals": rows,
         "psr_observed_BLdP2012": psr_o.statistic,
         "psr_null_LZL2025": psr_n.statistic,
-        "mintrl_observed": min_track_record_length(m.sr, args.sr0, m.g3, m.g4),
-        "mintrl_null": min_track_record_length(m.sr, args.sr0, m.g3, m.g4, variance_at="null"),
+        "mintrl_observed": min_track_record_length(m.sr, args.sr0, m.g3, m.g4, alpha=alpha),
+        "mintrl_null": min_track_record_length(
+            m.sr, args.sr0, m.g3, m.g4, alpha=alpha, variance_at="null"
+        ),
     }
     if args.json:
         _print_json(out)
@@ -160,7 +163,7 @@ def _cmd_sr(args: argparse.Namespace) -> int:
         f"variance), {out['psr_null_LZL2025']:.4f} (LZL 2025, null variance)"
     )
     print(
-        f"MinTRL at 95%: {out['mintrl_observed']:.1f} (observed), "
+        f"MinTRL at {args.level * 100:g}%: {out['mintrl_observed']:.1f} (observed), "
         f"{out['mintrl_null']:.1f} (null) periods"
     )
     return 0

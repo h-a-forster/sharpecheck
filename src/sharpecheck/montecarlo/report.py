@@ -45,7 +45,9 @@ def wilson_interval(successes: int, trials: int, level: float = 0.95) -> tuple[f
     den = 1 + z * z / trials
     centre = (p + z * z / (2 * trials)) / den
     half = z * math.sqrt(p * (1 - p) / trials + z * z / (4 * trials * trials)) / den
-    return max(0.0, centre - half), min(1.0, centre + half)
+    lo = 0.0 if successes == 0 else max(0.0, centre - half)
+    hi = 1.0 if successes == trials else min(1.0, centre + half)
+    return lo, hi
 
 
 def _rate(k: int, n: int, prefix: str) -> dict[str, float]:
@@ -67,8 +69,12 @@ def _load(config_path: Path) -> tuple[dict[str, Any], UnitStore, list[tuple[str,
     return cfg, store, units
 
 
-def coverage_table(store: UnitStore, units: list[tuple[str, dict[str, Any]]]) -> pd.DataFrame:
+def coverage_table(
+    store: UnitStore, units: list[tuple[str, dict[str, Any]]], *, level: float = 0.95
+) -> pd.DataFrame:
     """One row per (dgp, sr, T, method) with coverage, one-sided size, widths and flags."""
+    under_material = level - 0.02
+    over_material = level + 0.02
     agg: dict[tuple[Any, ...], dict[str, float]] = {}
     psr: dict[tuple[Any, ...], dict[str, float]] = {}
     fallback: dict[tuple[Any, ...], int] = {}
@@ -100,14 +106,14 @@ def coverage_table(store: UnitStore, units: list[tuple[str, dict[str, Any]]]) ->
         ok = n - c["nan"]
         row["mean_width"] = c["width_sum"] / ok if ok else math.nan
         row["mean_width_ratio_vs_iid"] = c["ratio_sum"] / c["ratio_n"] if c["ratio_n"] else math.nan
-        row["p_under"] = float(stats.binom.cdf(int(c["cover"]), n, 0.95))
-        row["p_over"] = float(stats.binom.sf(int(c["cover"]) - 1, n, 0.95))
+        row["p_under"] = float(stats.binom.cdf(int(c["cover"]), n, level))
+        row["p_over"] = float(stats.binom.sf(int(c["cover"]) - 1, n, level))
         rows.append(row)
     df = pd.DataFrame(rows)
     df["p_under_holm"] = holm(df["p_under"].to_numpy())
     df["p_over_holm"] = holm(df["p_over"].to_numpy())
-    df["flag_under"] = (df["p_under_holm"] < 0.05) & (df["coverage"] < UNDER_MATERIAL)
-    df["flag_over"] = (df["p_over_holm"] < 0.05) & (df["coverage"] > OVER_MATERIAL)
+    df["flag_under"] = (df["p_under_holm"] < 0.05) & (df["coverage"] < under_material)
+    df["flag_over"] = (df["p_over_holm"] < 0.05) & (df["coverage"] > over_material)
     psr_rows = []
     for (dgp, sr, t, m), c in psr.items():
         n = int(c["n"])
@@ -327,8 +333,10 @@ def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
     seconds = sum(float(store.read(u)["seconds"]) for u, _ in units)
     summary["cpu_seconds_in_units"] = round(seconds, 1)
     summary["n_units"] = len(units)
+    level = float(cfg["level"])
+    under_material = level - 0.02
     if "coverage" in cfg:
-        cov = coverage_table(store, units)
+        cov = coverage_table(store, units, level=level)
         cov.to_csv(out / "coverage.csv", index=False, float_format="%.6g")
         onesided_table(cov).to_csv(out / "onesided.csv", index=False, float_format="%.6g")
         summary["coverage_cells"] = int(len(cov))
@@ -340,7 +348,7 @@ def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
             str(m): {
                 "reps_per_cell": int(g["reps"].max()),
                 "flag_under": int(g["flag_under"].sum()),
-                "cells_below_0.93": int((g["coverage"] < UNDER_MATERIAL).sum()),
+                f"cells_below_{under_material:g}": int((g["coverage"] < under_material).sum()),
             }
             for m, g in by_m
         }

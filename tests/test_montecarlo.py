@@ -248,7 +248,8 @@ def test_wilson_interval() -> None:
     lo, hi = report.wilson_interval(95, 100)
     assert lo == pytest.approx(0.8882, abs=1e-4) and hi == pytest.approx(0.9785, abs=1e-4)
     assert report.wilson_interval(0, 10)[0] == 0.0
-    assert report.wilson_interval(10, 10)[1] == pytest.approx(1.0)
+    assert report.wilson_interval(0, 1000)[0] == 0.0
+    assert report.wilson_interval(10, 10)[1] == 1.0
     assert all(math.isnan(v) for v in report.wilson_interval(0, 0))
     with pytest.raises(ValueError):
         report.wilson_interval(11, 10)

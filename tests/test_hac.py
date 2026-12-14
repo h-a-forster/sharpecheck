@@ -142,3 +142,24 @@ def test_prewhitening_near_unit_root_is_finite() -> None:
     est = long_run_cov(y, prewhiten=True)
     assert np.all(np.isfinite(est))
     assert np.all(np.linalg.eigvalsh(est) > 0)
+
+
+@pytest.mark.parametrize("const", [0.1, 1 / 3, -0.07, 1e-3])
+def test_constant_column_ignored_in_bandwidth_and_lrc(const: float) -> None:
+    # A non-dyadic constant column leaves ~1e-17 rounding residuals after demeaning; it
+    # must neither inflate the Andrews bandwidth nor corrupt VAR(1) prewhitening.
+    rng = np.random.default_rng(42)
+    t = 500
+    e = rng.standard_normal(t)
+    r = np.empty(t)
+    r[0] = e[0]
+    for i in range(1, t):
+        r[i] = 0.5 * r[i - 1] + e[i]
+    y = np.column_stack([r, np.full(t, const)])
+    assert andrews_bandwidth(y) == pytest.approx(andrews_bandwidth(r), rel=1e-12)
+    assert andrews_bandwidth(np.full(t, const)) == 1.0
+    for pw in (False, True):
+        lrc_y = long_run_cov(y, prewhiten=pw)
+        lrc_r = long_run_cov(r, prewhiten=pw)
+        assert lrc_y[0, 0] == pytest.approx(lrc_r[0, 0], rel=1e-12)
+        assert lrc_y[0, 1] == 0.0 and lrc_y[1, 0] == 0.0 and lrc_y[1, 1] == 0.0

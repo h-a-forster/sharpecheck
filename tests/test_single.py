@@ -124,6 +124,20 @@ def test_critical_sr_and_power_consistency() -> None:
     assert power(0.0, 0.3, 100) > power(0.0, 0.2, 100) > 0.05
 
 
+def test_nonpositive_ar1_variance_returns_nan() -> None:
+    # Even with g4 = 1 + g3^2, the LZL AR(1) variance can be negative (b^2 > a*c for rho > 0).
+    assert sr_variance(1.4, 100, g3=2.0, g4=5.0, rho=0.5) < 0
+    assert math.isnan(psr(1.4, 0.0, 100, 2.0, 5.0, rho=0.5, variance_at="observed"))
+    assert math.isnan(psr(2.0, 1.4, 100, 2.0, 5.0, rho=0.5, variance_at="null"))
+    assert math.isnan(min_track_record_length(1.4, 0.0, 2.0, 5.0, rho=0.5, variance_at="observed"))
+    assert math.isnan(min_track_record_length(2.0, 1.4, 2.0, 5.0, rho=0.5, variance_at="null"))
+    assert math.isnan(critical_sr(1.4, 100, 2.0, 5.0, rho=0.5))
+    assert math.isnan(power(0.0, 1.4, 100, 2.0, 5.0, rho=0.5))
+    assert math.isnan(power(1.4, 2.0, 100, 2.0, 5.0, rho=0.5))
+    with pytest.raises(ValueError):
+        nct_interval(0.0, 1)
+
+
 def test_lo_eta_values() -> None:
     assert annualize(1.0, 12, 0.1) == pytest.approx(3.160111, abs=1e-6)
     assert annualize(1.0, 12, 0.2) == pytest.approx(2.878849, abs=1e-6)

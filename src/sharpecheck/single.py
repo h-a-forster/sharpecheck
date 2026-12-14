@@ -166,6 +166,8 @@ def nct_interval(
     """
     check_level(level)
     _check_side(side)
+    if nobs < 2:
+        raise ValueError(f"nobs must be >= 2, got {nobs}")
     df = nobs - 1
     rt = math.sqrt(nobs)
     alpha = 1 - level
@@ -393,9 +395,11 @@ def min_track_record_length(
         return math.inf
     z = float(stats.norm.ppf(1 - alpha))
     if variance_at == "observed":
-        return 1.0 + sr_variance(sr, 1.0, g3, g4, rho) * (z / (sr - sr0)) ** 2
+        v = sr_variance(sr, 1.0, g3, g4, rho)
+        return 1.0 + v * (z / (sr - sr0)) ** 2 if v > 0 else math.nan
     if variance_at == "null":
-        return sr_variance(sr0, 1.0, g3, g4, rho) * (z / (sr - sr0)) ** 2
+        v = sr_variance(sr0, 1.0, g3, g4, rho)
+        return v * (z / (sr - sr0)) ** 2 if v > 0 else math.nan
     raise ValueError(f"variance_at must be 'observed' or 'null', got {variance_at!r}")
 
 
@@ -408,9 +412,14 @@ def critical_sr(
     rho: float = 0.0,
     alpha: float = 0.05,
 ) -> float:
-    """Critical SR of the one-sided level-``alpha`` test of H0: SR = sr0 (LZL 2025)."""
+    """Critical SR of the one-sided level-``alpha`` test of H0: SR = sr0 (LZL 2025).
+
+    Returns ``nan`` when the asymptotic variance term is not positive.
+    """
     check_level(alpha, "alpha")
     v = sr_variance(sr0, nobs, g3, g4, rho)
+    if not v > 0:
+        return math.nan
     return sr0 + float(stats.norm.ppf(1 - alpha)) * math.sqrt(v)
 
 
@@ -424,9 +433,14 @@ def power(
     rho: float = 0.0,
     alpha: float = 0.05,
 ) -> float:
-    """Power of the one-sided test at the alternative ``sr1`` (LZL 2025)."""
+    """Power of the one-sided test at the alternative ``sr1`` (LZL 2025).
+
+    Returns ``nan`` when the null or alternative asymptotic variance term is not positive.
+    """
     src = critical_sr(sr0, nobs, g3, g4, rho=rho, alpha=alpha)
     v1 = sr_variance(sr1, nobs, g3, g4, rho)
+    if math.isnan(src) or not v1 > 0:
+        return math.nan
     return float(1.0 - stats.norm.cdf((src - sr1) / math.sqrt(v1)))
 
 
