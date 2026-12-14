@@ -60,6 +60,17 @@ def test_expected_max_edge_cases() -> None:
         expected_max_sr(10, 1.0, rho=1.0)
     with pytest.raises(ValueError):
         expected_max_sr(10, 1.0, method="bogus")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        var_max_sr(10, -1.0)
+
+
+def test_expected_max_large_n_numerically_stable() -> None:
+    # At N = 1e16, 1 - 1/N rounds to 1.0 and naive pow(cdf, N - 1) underflows/gives negative Var.
+    for n in (1e6, 1e9, 1e12, 1e16):
+        g = expected_max_sr(n, 1.0, method="gumbel")
+        m1, var = max_normal_moments(n)
+        assert math.isfinite(g) and math.isfinite(m1) and var > 0
+        assert abs(g - m1) < 0.01  # Gumbel approximation tightens as N grows
 
 
 def test_equicorrelated_max_vs_simulation() -> None:
@@ -176,6 +187,8 @@ def test_romano_wolf_properties() -> None:
     assert np.all(adj <= single + 1e-12)
     with pytest.raises(ValueError):
         romano_wolf(t, ts[:, :3])
+    with pytest.raises(ValueError):
+        romano_wolf(t, np.empty((0, k)))
     nan_ts = ts.copy()
     nan_ts[0, 0] = np.nan
     assert np.all(np.isfinite(romano_wolf(t, nan_ts)))

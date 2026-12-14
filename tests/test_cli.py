@@ -36,7 +36,8 @@ def test_sr_table(csv: Path, capsys: pytest.CaptureFixture[str]) -> None:
         assert m in out
     assert "BLdP 2012" in out and "LZL 2025" in out
     assert main(["sr", str(csv), "--level", "0.975", "--n-boot", "19"]) == 0
-    assert "97.5% two-sided" in capsys.readouterr().out
+    out_975 = capsys.readouterr().out
+    assert "97.5% two-sided" in out_975 and "MinTRL at 97.5%:" in out_975
 
 
 def test_sr_json(csv: Path, capsys: pytest.CaptureFixture[str]) -> None:

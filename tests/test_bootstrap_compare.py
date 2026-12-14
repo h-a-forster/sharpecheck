@@ -196,6 +196,19 @@ def test_calibrate_block_small() -> None:
     best, g = bootstrap.calibrate_block(x, (1, 4), n_pseudo=8, n_boot=49, seed=1)
     assert best in (1, 4)
     assert set(g) == {1, 4} and all(0 <= v <= 1 for v in g.values())
+    # Constant column raises instead of silently returning 0 coverage.
+    flat = np.column_stack([np.full(40, 0.1), rng.standard_normal(40)])
+    with pytest.raises(ValueError, match="constant"):
+        bootstrap.calibrate_block(flat, (1, 2), n_pseudo=4, n_boot=19, seed=1)
+    # Explosive trend: VAR(1) singular values are capped so pseudo-series stay finite.
+    trend = np.column_stack(
+        [
+            1.08 ** np.linspace(0, 25, 60) + 0.01 * rng.standard_normal(60),
+            1.07 ** np.linspace(0, 25, 60) + 0.01 * rng.standard_normal(60),
+        ]
+    )
+    best_t, g_t = bootstrap.calibrate_block(trend, (1, 2), n_pseudo=4, n_boot=19, seed=1)
+    assert best_t in (1, 2) and all(0 <= v <= 1 for v in g_t.values())
 
 
 def test_hac_se_gradient_matters_large_sr_fat_tails() -> None:

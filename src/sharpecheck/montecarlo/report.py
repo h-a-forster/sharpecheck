@@ -45,7 +45,9 @@ def wilson_interval(successes: int, trials: int, level: float = 0.95) -> tuple[f
     den = 1 + z * z / trials
     centre = (p + z * z / (2 * trials)) / den
     half = z * math.sqrt(p * (1 - p) / trials + z * z / (4 * trials * trials)) / den
-    return max(0.0, centre - half), min(1.0, centre + half)
+    lo = 0.0 if successes == 0 else max(0.0, centre - half)
+    hi = 1.0 if successes == trials else min(1.0, centre + half)
+    return lo, hi
 
 
 def _rate(k: int, n: int, prefix: str) -> dict[str, float]:
@@ -67,8 +69,12 @@ def _load(config_path: Path) -> tuple[dict[str, Any], UnitStore, list[tuple[str,
     return cfg, store, units
 
 
-def coverage_table(store: UnitStore, units: list[tuple[str, dict[str, Any]]]) -> pd.DataFrame:
+def coverage_table(
+    store: UnitStore, units: list[tuple[str, dict[str, Any]]], *, level: float = 0.95
+) -> pd.DataFrame:
     """One row per (dgp, sr, T, method) with coverage, one-sided size, widths and flags."""
+    under_material = level - 0.02
+    over_material = level + 0.02
     agg: dict[tuple[Any, ...], dict[str, float]] = {}
     psr: dict[tuple[Any, ...], dict[str, float]] = {}
     fallback: dict[tuple[Any, ...], int] = {}
@@ -100,14 +106,14 @@ def coverage_table(store: UnitStore, units: list[tuple[str, dict[str, Any]]]) ->
         ok = n - c["nan"]
         row["mean_width"] = c["width_sum"] / ok if ok else math.nan
         row["mean_width_ratio_vs_iid"] = c["ratio_sum"] / c["ratio_n"] if c["ratio_n"] else math.nan
-        row["p_under"] = float(stats.binom.cdf(int(c["cover"]), n, 0.95))
-        row["p_over"] = float(stats.binom.sf(int(c["cover"]) - 1, n, 0.95))
+        row["p_under"] = float(stats.binom.cdf(int(c["cover"]), n, level))
+        row["p_over"] = float(stats.binom.sf(int(c["cover"]) - 1, n, level))
         rows.append(row)
     df = pd.DataFrame(rows)
     df["p_under_holm"] = holm(df["p_under"].to_numpy())
     df["p_over_holm"] = holm(df["p_over"].to_numpy())
-    df["flag_under"] = (df["p_under_holm"] < 0.05) & (df["coverage"] < UNDER_MATERIAL)
-    df["flag_over"] = (df["p_over_holm"] < 0.05) & (df["coverage"] > OVER_MATERIAL)
+    df["flag_under"] = (df["p_under_holm"] < 0.05) & (df["coverage"] < under_material)
+    df["flag_over"] = (df["p_over_holm"] < 0.05) & (df["coverage"] > over_material)
     psr_rows = []
     for (dgp, sr, t, m), c in psr.items():
         n = int(c["n"])
@@ -250,7 +256,53 @@ def variance_table(store: UnitStore, units: list[tuple[str, dict[str, Any]]]) ->
     return pd.DataFrame(rows).sort_values(["dgp", "sr", "nobs"]).reset_index(drop=True)
 
 
-def heatmap(cov: pd.DataFrame, path: Path) -> bool:
+_DGP_LABELS: dict[str, str] = {
+    "normal": "Normal",
+    "t5": "Student $t_5$",
+    "garch-t7": "GARCH(1,1)-$t_7$",
+    "ar1-0.2": r"AR(1) ($\phi$=0.2)",
+    "regime": "Regime switch",
+    "crash": "Crash mixture",
+}
+
+_PAIR_DGP_LABELS: dict[str, str] = {
+    "normal-iid": "Normal-IID",
+    "t6-iid": "$t_6$-IID",
+    "normal-garch": "Normal-GARCH",
+    "t6-garch": "$t_6$-GARCH",
+    "normal-var": "Normal-VAR",
+    "t6-var": "$t_6$-VAR",
+}
+
+_DIFF_METHOD_ORDER: tuple[str, ...] = (
+    "jkm",
+    "hac",
+    "hac_pw",
+    "boot_iid",
+    "boot_ts_b1",
+    "boot_ts_b2",
+    "boot_ts_b4",
+    "boot_ts_b6",
+    "boot_ts_b8",
+    "boot_ts_b10",
+)
+
+
+def _diff_method_label(method: str) -> str:
+    labels = {
+        "jkm": "JKM",
+        "hac": "LW HAC",
+        "hac_pw": "LW HAC-PW",
+        "boot_iid": "Boot-IID",
+    }
+    if method in labels:
+        return labels[method]
+    if method.startswith("boot_ts_b"):
+        return f"Boot-TS (b={method.rsplit('_b', 1)[1]})"
+    return method
+
+
+def heatmap(cov: pd.DataFrame, path: Path, *, level: float = 0.95) -> bool:
     """Coverage heatmap: rows method, columns dgp x sr, one panel per T. Returns success."""
     try:
         import matplotlib
@@ -258,25 +310,41 @@ def heatmap(cov: pd.DataFrame, path: Path) -> bool:
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
         from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+        from matplotlib.ticker import PercentFormatter
     except ImportError:  # pragma: no cover - optional dependency
         return False
     from sharpecheck.montecarlo.dgps import DGPS
     from sharpecheck.montecarlo.runner import COVERAGE_METHODS
 
-    cmap = LinearSegmentedColormap.from_list("cov", ["#e34948", "#f0efec", "#2a78d6"])
-    norm = TwoSlopeNorm(vmin=0.80, vcenter=0.95, vmax=1.0)
+    cmap = LinearSegmentedColormap.from_list(
+        "cov", ["#c83737", "#e89a8c", "#f3f2ee", "#84b4e6", "#2368be"]
+    )
+    vmin, vmax = max(0.0, level - 0.15), 1.0
+    norm = TwoSlopeNorm(vmin=vmin, vcenter=level, vmax=vmax)
     methods = [m for m in COVERAGE_METHODS if m in set(cov["method"])]
     present = set(cov["dgp"])
     dgps = [d for d in DGPS if d in present]
     srs = sorted(set(cov["sr"]))
     cols = [(d, s) for d in dgps for s in srs]
     ts = sorted(set(cov["nobs"]))
-    fig, axes = plt.subplots(
-        len(ts), 1, figsize=(13, 2.0 * len(ts) + 1.0), squeeze=False, layout="constrained"
+    fig_h = 1.65 * len(ts) + 1.35
+    fig = plt.figure(figsize=(13.2, fig_h), facecolor="#fcfcfb")
+    gs = fig.add_gridspec(
+        len(ts),
+        2,
+        width_ratios=[1.0, 0.018],
+        wspace=0.055,
+        hspace=0.14,
+        left=0.085,
+        right=0.925,
+        top=0.86 if len(ts) >= 4 else 0.77,
+        bottom=0.065 if len(ts) >= 4 else 0.14,
     )
+    axes = [fig.add_subplot(gs[r, 0]) for r in range(len(ts))]
+    cax = fig.add_subplot(gs[:, 1])
     idx = cov.set_index(["dgp", "sr", "nobs", "method"])
     im = None
-    for ax, t in zip(axes[:, 0], ts, strict=True):
+    for r_i, (ax, t) in enumerate(zip(axes, ts, strict=True)):
         z = np.full((len(methods), len(cols)), np.nan)
         flag = np.zeros_like(z, dtype=bool)
         for i, m in enumerate(methods):
@@ -285,30 +353,402 @@ def heatmap(cov: pd.DataFrame, path: Path) -> bool:
                 if key in idx.index:
                     z[i, j] = idx.loc[key, "coverage"]
                     flag[i, j] = bool(idx.loc[key, "flag_under"])
-        im = ax.imshow(np.clip(z, 0.80, 1.0), cmap=cmap, norm=norm, aspect="auto")
+        im = ax.imshow(np.clip(z, vmin, vmax), cmap=cmap, norm=norm, aspect="auto")
         for i in range(z.shape[0]):
             for j in range(z.shape[1]):
-                if np.isfinite(z[i, j]):
-                    txt = f"{100 * z[i, j]:.0f}" + ("*" if flag[i, j] else "")
-                    ax.text(j, i, txt, ha="center", va="center", fontsize=6.5, color="#2b2b29")
-        ax.set_yticks(range(len(methods)), methods, fontsize=7.5)
-        ax.set_xticks(range(len(cols)), [f"{d}\nSR={s:g}" for d, s in cols], fontsize=6.5)
-        ax.set_title(f"T = {t}", fontsize=9, loc="left", color="#2b2b29")
+                val = z[i, j]
+                if np.isfinite(val):
+                    txt = f"{100 * val:.0f}" + ("*" if flag[i, j] else "")
+                    dark_bg = val < level - 0.095 or val > level + 0.032
+                    ax.text(
+                        j,
+                        i,
+                        txt,
+                        ha="center",
+                        va="center",
+                        fontsize=7.6,
+                        fontweight="bold" if flag[i, j] else "normal",
+                        color="#ffffff" if dark_bg else "#222220",
+                    )
+        ax.set_yticks(range(len(methods)), methods, fontsize=8.2, color="#222220")
+        ax.yaxis.set_label_position("right")
+        ax.set_ylabel(
+            f"T = {t:,}",
+            rotation=270,
+            labelpad=14,
+            fontsize=9.2,
+            fontweight="bold",
+            color="#222220",
+        )
+        if r_i == 0:
+            for g_i, d in enumerate(dgps):
+                center = g_i * len(srs) + (len(srs) - 1) / 2.0
+                ax.text(
+                    center,
+                    1.08,
+                    _DGP_LABELS.get(d, d),
+                    transform=ax.get_xaxis_transform(),
+                    ha="center",
+                    va="bottom",
+                    fontsize=9.0,
+                    fontweight="bold",
+                    color="#222220",
+                )
+        if r_i == len(ts) - 1:
+            ax.set_xticks(
+                range(len(cols)),
+                [f"SR={s:g}" for _, s in cols],
+                fontsize=7.6,
+                color="#333330",
+            )
+        else:
+            ax.set_xticks([])
         ax.tick_params(length=0)
         for sp in ax.spines.values():
             sp.set_visible(False)
         ax.set_xticks(np.arange(-0.5, len(cols), len(srs)), minor=True)
-        ax.grid(which="minor", axis="x", color="#fcfcfb", linewidth=2)
+        ax.grid(which="minor", axis="x", color="#fcfcfb", linewidth=2.6)
+    reps_min = int(cov["reps"].min())
+    reps_max = int(cov["reps"].max())
+    rep_str = (
+        f"R = {reps_max:,} replications per cell (all methods)"
+        if reps_min == reps_max
+        else f"R = {reps_max:,} per cell (boot_ts: {reps_min:,})"
+    )
+    under_pct = round(100 * (level - 0.02))
     fig.suptitle(
-        "Two-sided 95% coverage (%) of SR intervals; * = significant (Holm) and below 93%",
-        fontsize=10,
-        color="#2b2b29",
+        f"Two-sided {level * 100:g}% Confidence Interval Coverage (%) Across Return Processes",
+        fontsize=12.5,
+        fontweight="bold",
+        color="#1a1a18",
+        y=0.968 if len(ts) >= 4 else 0.96,
+    )
+    fig.text(
+        0.5,
+        0.928 if len(ts) >= 4 else 0.87,
+        f"{rep_str}  ·  * = Holm-significant under-coverage and below {under_pct}%",
+        ha="center",
+        va="center",
+        fontsize=9.2,
+        color="#4a4a46",
     )
     if im is not None:
-        cb = fig.colorbar(im, ax=axes[:, 0].tolist(), fraction=0.012, pad=0.005)
-        cb.set_label("coverage", fontsize=8)
-        cb.ax.tick_params(labelsize=7)
-    fig.savefig(path, dpi=130, bbox_inches="tight", facecolor="#fcfcfb")
+        cb = fig.colorbar(im, cax=cax)
+        cb.set_label("Empirical coverage", fontsize=9.0, color="#222220", labelpad=8)
+        ticks = [vmin, vmin + 0.05, vmin + 0.10, level, vmax]
+        cb.set_ticks(ticks)
+        cb.ax.yaxis.set_major_formatter(PercentFormatter(xmax=1.0, decimals=0))
+        cb.ax.tick_params(labelsize=8.2, colors="#222220")
+        cb.outline.set_linewidth(0.6)
+        cb.outline.set_edgecolor("#b0b0aa")
+    fig.savefig(path, dpi=180, bbox_inches="tight", facecolor="#fcfcfb")
+    plt.close(fig)
+    return True
+
+
+def difference_plot(dif: pd.DataFrame, path: Path) -> bool:
+    """Ledoit-Wolf (2008) Table 1 replication at 5%: our rates with 95% Wilson CIs vs LW."""
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.ticker import PercentFormatter
+    except ImportError:  # pragma: no cover - optional dependency
+        return False
+    from sharpecheck.montecarlo.dgps import PAIR_DGPS
+
+    sub = dif[np.isclose(dif["alpha"], 0.05)].copy()
+    if sub.empty:
+        return False
+    present_dgps = set(sub["dgp"])
+    dgps = [d for d in PAIR_DGPS if d in present_dgps]
+    present_methods = set(sub["method"])
+    methods = [m for m in _DIFF_METHOD_ORDER if m in present_methods]
+    if not dgps or not methods:
+        return False
+    ncols = min(3, len(dgps))
+    nrows = math.ceil(len(dgps) / ncols)
+    fig, axes_arr = plt.subplots(
+        nrows,
+        ncols,
+        figsize=(4.1 * ncols + 0.7, 3.0 * nrows + 1.15),
+        sharex=True,
+        sharey=True,
+        squeeze=False,
+        facecolor="#fcfcfb",
+    )
+    xmax = max(0.172, float(sub["rejection_rate_hi"].max()) + 0.032)
+    if "lw2008" in sub:
+        lw_max = float(sub["lw2008"].dropna().max()) if sub["lw2008"].notna().any() else 0.0
+        xmax = max(xmax, lw_max + 0.030)
+    y_pos = np.arange(len(methods))[::-1]
+    lookup: dict[tuple[str, str], dict[Any, Any]] = {
+        (str(rec["dgp"]), str(rec["method"])): rec for rec in sub.to_dict("records")
+    }
+    for p_i, dgp in enumerate(dgps):
+        ax = axes_arr[p_i // ncols, p_i % ncols]
+        ax.set_facecolor("#fcfcfb")
+        ax.axvspan(0.04, 0.06, color="#eaf0f6", alpha=0.85, zorder=0)
+        ax.axvline(0.05, color="#555550", linestyle="--", linewidth=1.1, zorder=1)
+        for m_i, m in enumerate(methods):
+            row = lookup.get((dgp, m))
+            if row is None:
+                continue
+            y = float(y_pos[m_i])
+            rate = float(row["rejection_rate"])
+            lo = float(row["rejection_rate_lo"])
+            hi = float(row["rejection_rate_hi"])
+            ax.errorbar(
+                rate,
+                y,
+                xerr=[[max(0.0, rate - lo)], [max(0.0, hi - rate)]],
+                fmt="o",
+                color="#1c5496",
+                ecolor="#1c5496",
+                elinewidth=1.4,
+                capsize=2.8,
+                markersize=5.6,
+                zorder=4,
+                label="sharpecheck (95% Wilson CI)" if p_i == 0 and m_i == 0 else None,
+            )
+            lw_raw = row.get("lw2008")
+            lw_val = float(lw_raw) if lw_raw is not None and pd.notna(lw_raw) else None
+            if lw_val is not None:
+                ax.scatter(
+                    [lw_val],
+                    [y],
+                    marker="D",
+                    s=36,
+                    facecolors="white",
+                    edgecolors="#d95f02",
+                    linewidths=1.5,
+                    zorder=5,
+                    label="Ledoit & Wolf (2008) Table 1" if p_i == 0 and m_i == 0 else None,
+                )
+            txt_x = max(hi, lw_val if lw_val is not None else hi) + 0.0045
+            ax.text(
+                txt_x,
+                y,
+                f"{100 * rate:.1f}%",
+                va="center",
+                ha="left",
+                fontsize=7.6,
+                color="#2c2c2a",
+            )
+        ax.set_title(_PAIR_DGP_LABELS.get(dgp, dgp), fontsize=10.0, fontweight="bold", pad=6)
+        ax.set_yticks(y_pos, [_diff_method_label(m) for m in methods], fontsize=8.4)
+        ax.set_xlim(0.0, xmax)
+        ax.set_ylim(-0.65, len(methods) - 0.35)
+        ax.xaxis.set_major_formatter(PercentFormatter(xmax=1.0, decimals=0))
+        ax.tick_params(axis="both", labelsize=8.2, colors="#2c2c2a")
+        ax.grid(axis="x", color="#e4e4de", linewidth=0.6, zorder=0)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.spines["left"].set_color("#b8b8b2")
+        ax.spines["bottom"].set_color("#b8b8b2")
+        if p_i // ncols == nrows - 1:
+            ax.set_xlabel("Empirical rejection rate (nominal 5%)", fontsize=8.6, color="#333330")
+    for p_i in range(len(dgps), nrows * ncols):
+        axes_arr[p_i // ncols, p_i % ncols].set_visible(False)
+    reps = int(sub["reps"].max())
+    agree_str = ""
+    if "agree" in sub and sub["agree"].notna().any():
+        ag = sub.dropna(subset=["agree"])
+        agree_str = f"  ·  {int(ag['agree'].sum())}/{len(ag)} entries agree within 3 SE"
+    fig.suptitle(
+        "Ledoit–Wolf (2008) Table 1 Size Replication (T = 120, α = 5%)",
+        fontsize=12.0,
+        fontweight="bold",
+        color="#1a1a18",
+        y=0.98,
+    )
+    fig.text(
+        0.5,
+        0.925,
+        f"R = {reps:,} replications per DGP{agree_str} (LW Boot-TS uses calibrated block)",
+        ha="center",
+        va="center",
+        fontsize=8.8,
+        color="#4a4a46",
+    )
+    handles, labels = axes_arr[0, 0].get_legend_handles_labels()
+    if handles:
+        fig.legend(
+            handles,
+            labels,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.895),
+            ncol=2,
+            frameon=False,
+            fontsize=8.6,
+        )
+    fig.subplots_adjust(top=0.81, bottom=0.09, left=0.11, right=0.98, hspace=0.30, wspace=0.14)
+    fig.savefig(path, dpi=180, bbox_inches="tight", facecolor="#fcfcfb")
+    plt.close(fig)
+    return True
+
+
+def dsr_plot(dsr: pd.DataFrame, path: Path) -> bool:
+    """DSR experiment: FWER across correlated trials and decision rules at nominal 5%."""
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.ticker import PercentFormatter
+    except ImportError:  # pragma: no cover - optional dependency
+        return False
+
+    if dsr.empty:
+        return False
+    t_show = int(dsr["nobs"].min())
+    sub = dsr[dsr["nobs"] == t_show].copy()
+    dists = [d for d in ("normal", "t5") if d in set(sub["dist"])]
+    rhos = sorted(set(sub["rho"]))
+    ns = sorted(set(sub["n_trials"]))
+    if not dists or not rhos or not ns:
+        return False
+    rule_specs: list[tuple[str, str, str, str]] = [
+        ("dsr_trueN_estV", "DSR (true N, est. V)", "#0072B2", "o"),
+        ("dsr_impliedN", "DSR (implied N)", "#56B4E9", "s"),
+        ("dsr_N/10", "DSR (N/10, undercounted)", "#D55E00", "^"),
+        ("holm_psr", "Holm over PSR(0)", "#009E73", "D"),
+        ("lzl_max", "Exact max (LZL, true ρ)", "#CC79A7", "P"),
+    ]
+    present_rules = set(sub["rule"])
+    rule_specs = [r for r in rule_specs if r[0] in present_rules]
+    if not rule_specs:
+        return False
+
+    fig, axes_arr = plt.subplots(
+        len(dists),
+        len(rhos),
+        figsize=(3.85 * len(rhos) + 0.7, 2.95 * len(dists) + 1.35),
+        sharex=True,
+        sharey=True,
+        squeeze=False,
+        facecolor="#fcfcfb",
+    )
+    dist_titles = {"normal": "Normal returns", "t5": "Student $t_5$ returns"}
+    x_idx = np.arange(len(ns), dtype=float)
+    offsets = np.linspace(-0.14, 0.14, len(rule_specs)) if len(rule_specs) > 1 else [0.0]
+    y_cap = 0.155
+    dsr_lookup: dict[tuple[str, float, int, str], dict[Any, Any]] = {
+        (str(rec["dist"]), float(rec["rho"]), int(rec["n_trials"]), str(rec["rule"])): rec
+        for rec in sub.to_dict("records")
+    }
+
+    for r_i, dist in enumerate(dists):
+        for c_i, rho in enumerate(rhos):
+            ax = axes_arr[r_i, c_i]
+            ax.set_facecolor("#fcfcfb")
+            ax.axhline(0.05, color="#555550", linestyle="--", linewidth=1.1, zorder=1)
+            for s_i, (rule, label, color, marker) in enumerate(rule_specs):
+                xs, ys, lo_e, hi_e = [], [], [], []
+                for n_i, n_val in enumerate(ns):
+                    row = dsr_lookup.get((dist, float(rho), int(n_val), rule))
+                    if row is None:
+                        continue
+                    val = float(row["fwer"])
+                    if rule == "dsr_N/10" and val > y_cap:
+                        continue  # N=10 -> N/10=1 equals undeflated PSR (annotated below)
+                    lo = float(row["fwer_lo"])
+                    hi = float(row["fwer_hi"])
+                    xs.append(x_idx[n_i] + offsets[s_i])
+                    ys.append(val)
+                    lo_e.append(max(0.0, val - lo))
+                    hi_e.append(max(0.0, hi - val))
+                if xs:
+                    ax.errorbar(
+                        xs,
+                        ys,
+                        yerr=[lo_e, hi_e],
+                        fmt=f"-{marker}",
+                        color=color,
+                        ecolor=color,
+                        linewidth=1.35,
+                        elinewidth=1.1,
+                        capsize=2.4,
+                        markersize=5.2,
+                        zorder=3 + s_i,
+                        label=label if r_i == 0 and c_i == 0 else None,
+                    )
+            if "psr_best" in present_rules:
+                psr_vals = []
+                for n_val in ns:
+                    psr_row = dsr_lookup.get((dist, float(rho), int(n_val), "psr_best"))
+                    if psr_row is not None:
+                        psr_vals.append(f"{100 * float(psr_row['fwer']):.0f}%")
+                if psr_vals:
+                    ax.text(
+                        0.03,
+                        0.95,
+                        "Undeflated PSR: " + " / ".join(psr_vals),
+                        transform=ax.transAxes,
+                        ha="left",
+                        va="top",
+                        fontsize=7.3,
+                        color="#6b2d2d",
+                        bbox={
+                            "boxstyle": "round,pad=0.25",
+                            "facecolor": "#fdf0ef",
+                            "edgecolor": "#e6b8b5",
+                            "linewidth": 0.7,
+                        },
+                    )
+            if r_i == 0:
+                ax.set_title(rf"$\rho = {rho:g}$", fontsize=10.2, fontweight="bold", pad=6)
+            if c_i == 0:
+                ax.set_ylabel(
+                    f"{dist_titles.get(dist, dist)}\nFWER", fontsize=8.8, fontweight="bold"
+                )
+            if r_i == len(dists) - 1:
+                ax.set_xlabel("Number of trials (N)", fontsize=8.6, color="#333330")
+            ax.set_xticks(x_idx, [f"{n:,}" for n in ns], fontsize=8.4)
+            ax.set_xlim(-0.42, len(ns) - 0.58)
+            ax.set_ylim(-0.004, y_cap)
+            ax.yaxis.set_major_formatter(PercentFormatter(xmax=1.0, decimals=0))
+            ax.tick_params(axis="both", labelsize=8.2, colors="#2c2c2a")
+            ax.grid(axis="y", color="#e4e4de", linewidth=0.6, zorder=0)
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.spines["left"].set_color("#b8b8b2")
+            ax.spines["bottom"].set_color("#b8b8b2")
+
+    reps = int(sub["reps"].max())
+    fig.suptitle(
+        f"Selection-Adjusted Family-Wise Error Rate Under Global Null (T = {t_show}, α = 5%)",
+        fontsize=11.8,
+        fontweight="bold",
+        color="#1a1a18",
+        y=0.985,
+    )
+    fig.text(
+        0.5,
+        0.93,
+        f"R = {reps:,} replications per cell (95% Wilson CIs)  ·  "
+        "DSR(N/10) at N=10 equals undeflated PSR and sits above axis",
+        ha="center",
+        va="center",
+        fontsize=8.6,
+        color="#4a4a46",
+    )
+    handles, labels = axes_arr[0, 0].get_legend_handles_labels()
+    if handles:
+        fig.legend(
+            handles,
+            labels,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.895),
+            ncol=min(5, len(handles)),
+            frameon=False,
+            fontsize=8.1,
+            columnspacing=1.1,
+            handletextpad=0.4,
+        )
+    fig.subplots_adjust(top=0.805, bottom=0.09, left=0.095, right=0.985, hspace=0.18, wspace=0.10)
+    fig.savefig(path, dpi=180, bbox_inches="tight", facecolor="#fcfcfb")
     plt.close(fig)
     return True
 
@@ -327,8 +767,10 @@ def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
     seconds = sum(float(store.read(u)["seconds"]) for u, _ in units)
     summary["cpu_seconds_in_units"] = round(seconds, 1)
     summary["n_units"] = len(units)
+    level = float(cfg["level"])
+    under_material = level - 0.02
     if "coverage" in cfg:
-        cov = coverage_table(store, units)
+        cov = coverage_table(store, units, level=level)
         cov.to_csv(out / "coverage.csv", index=False, float_format="%.6g")
         onesided_table(cov).to_csv(out / "onesided.csv", index=False, float_format="%.6g")
         summary["coverage_cells"] = int(len(cov))
@@ -340,12 +782,12 @@ def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
             str(m): {
                 "reps_per_cell": int(g["reps"].max()),
                 "flag_under": int(g["flag_under"].sum()),
-                "cells_below_0.93": int((g["coverage"] < UNDER_MATERIAL).sum()),
+                f"cells_below_{under_material:g}": int((g["coverage"] < under_material).sum()),
             }
             for m, g in by_m
         }
         summary["nct_fallback_bounds"] = int(cov["fallback_bounds"].sum())
-        summary["heatmap"] = heatmap(cov, out / "coverage_heatmap.png")
+        summary["heatmap"] = heatmap(cov, out / "coverage_heatmap.png", level=level)
         variance_table(store, units).to_csv(
             out / "sr_variance.csv", index=False, float_format="%.6g"
         )
@@ -355,8 +797,10 @@ def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
         if "agree" in dif:
             sub = dif.dropna(subset=["agree"])
             summary["lw_table1_agree"] = f"{int(sub['agree'].sum())}/{len(sub)}"
+        summary["lw_plot"] = difference_plot(dif, out / "lw_table1_comparison.png")
     if "dsr" in cfg:
         dsr = dsr_table(store, units)
         dsr.to_csv(out / "dsr.csv", index=False, float_format="%.6g")
+        summary["dsr_plot"] = dsr_plot(dsr, out / "dsr_fwer.png")
     (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
     return out

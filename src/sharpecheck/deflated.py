@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
-from scipy import integrate, stats
+from scipy import integrate, special, stats
 
 from sharpecheck._validation import as_float_2d, check_level, corrected_mean, zero_variance
 from sharpecheck.results import TestResult
@@ -45,16 +45,22 @@ def max_normal_moments(n: float) -> tuple[float, float]:
     if n == 1:
         return 0.0, 1.0
 
-    def dens(z: float) -> float:
-        phi = math.exp(-0.5 * z * z) / math.sqrt(2 * math.pi)
-        return n * phi * math.pow(float(stats.norm.cdf(z)), n - 1)
+    log_n = math.log(n)
+    half_log_2pi = 0.5 * math.log(2.0 * math.pi)
 
-    lo, hi = -9.0, 9.0 + math.sqrt(2 * math.log(n))
-    pts = [float(stats.norm.ppf(1 - 1 / (n + 1)))]
-    kw: dict[str, Any] = {"points": pts, "limit": 200, "epsabs": 1e-12}
+    def dens(z: float) -> float:
+        log_f = log_n - 0.5 * z * z - half_log_2pi + (n - 1.0) * float(special.log_ndtr(z))
+        return math.exp(log_f) if log_f > -745.0 else 0.0
+
+    # Centre the quadrature window around the mode z_n ~ Phi^{-1}(1 - 1/(n+1)) so the
+    # narrow peak of the maximum's density is resolved cleanly even for huge n (e.g. 1e16).
+    mode = float(stats.norm.isf(1.0 / (n + 1.0)))
+    lo = min(-9.0, mode - 10.0) if n < 1e4 else mode - 10.0
+    hi = mode + 10.0
+    kw: dict[str, Any] = {"points": [mode], "limit": 200, "epsabs": 1e-12}
     m1 = integrate.quad(lambda z: z * dens(z), lo, hi, **kw)[0]
-    m2 = integrate.quad(lambda z: z * z * dens(z), lo, hi, **kw)[0]
-    return m1, m2 - m1 * m1
+    m2 = integrate.quad(lambda z: (z - m1) ** 2 * dens(z), lo, hi, **kw)[0]
+    return m1, m2
 
 
 def expected_max_sr(
@@ -77,8 +83,8 @@ def expected_max_sr(
     if n_trials == 1:
         return 0.0
     if method == "gumbel":
-        z1 = stats.norm.ppf(1 - 1 / n_trials)
-        z2 = stats.norm.ppf(1 - 1 / (n_trials * math.e))
+        z1 = stats.norm.isf(1.0 / n_trials)
+        z2 = stats.norm.isf(1.0 / (n_trials * math.e))
         e = float((1 - EULER_GAMMA) * z1 + EULER_GAMMA * z2)
     else:
         e = max_normal_moments(float(n_trials))[0]
@@ -88,6 +94,8 @@ def expected_max_sr(
 def var_max_sr(n_trials: float, var_sr: float, *, rho: float = 0.0) -> float:
     """Variance of the maximum of ``n_trials`` trial SRs (exact, equicorrelated normal)."""
     _check_rho(rho)
+    if not var_sr >= 0:
+        raise ValueError(f"var_sr must be non-negative, got {var_sr}")
     return float(var_sr * (rho + (1 - rho) * max_normal_moments(float(n_trials))[1]))
 
 

@@ -3,39 +3,86 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-Sharpe-ratio inference for Python, with every interval checked by Monte Carlo.
+**Sharpe-ratio inference for Python, with every interval checked by Monte Carlo.**
 
-**Status: 0.1.0, alpha.** All methods below are implemented and tested. The quick
-Monte Carlo profile and the portfolio study have been run. Results are in
+Published answers to *"is this Sharpe ratio real?"* live across papers, notebooks, and R
+packages, each valid under different return assumptions. `sharpecheck` puts them behind one
+strictly typed Python API—and measures how well each interval and test keeps its nominal
+coverage or size across six return processes, from $T = 60$ to $T = 2{,}520$.
+
+**Status: 0.1.0, alpha.** All methods are implemented, type-checked (`mypy --strict`), and
+tested against published numeric examples and oracles. The Monte Carlo benchmark
+($R = 2{,}000$ replications per coverage cell across all seven methods, $R = 5{,}000$ for
+Ledoit–Wolf Table 1, $R = 2{,}000$ for DSR) and the 1/N portfolio study are published in
 [REPORT.md](REPORT.md). The API may still change.
 
-## Why
+## Which interval should I trust?
 
-"Is this Sharpe ratio real?" has several published answers:
+Two-sided 95% empirical coverage from `results/mc-quick/coverage.csv` ($R = 2{,}000$
+replications per cell for every method, MC SE $\approx 0.49$ pp at 95%; full details in
+[REPORT.md](REPORT.md)):
 
-- the iid-normal standard error (Lo 2002) and the exact noncentral-t interval
-- the non-normal correction of Mertens and Opdyke
-- the AR(1) adjustment of Lopez de Prado, Lipton and Zoonekynd (2025)
-- HAC standard errors
-- the studentized block bootstrap of Ledoit and Wolf (2008)
-- the probabilistic and deflated Sharpe ratios of Bailey and Lopez de Prado
+| Method | Normal (all $T$, SR) | Student $t_5$ (all $T$, SR) | AR(1) $\phi{=}0.2$ (all $T$, SR) | Crash (SR=0.3, $T$=2520) | GARCH-$t_7$ (SR=0.3, $T$=2520) | Regime (SR=0.3, $T$=2520) | Flagged < 93% | Mean $\|\text{err}\|$ from 95% |
+|---|---|---|---|---|---|---|---|---|
+| `iid_normal` | 94–95% | 93–96% | 88–90% | 83% | 81% | 75% | 46 / 90 | 4.5 pp |
+| `exact_nct` | 94–95% | 93–96% | 88–90% | 83% | 81% | 75% | 46 / 90 | 4.4 pp |
+| `mertens` | 94–95% | 93–96% | 88–90% | 95% | 83% | 80% | 46 / 90 | 4.1 pp |
+| `ar1` | 93–95% | 92–96% | 93–95% | 95% | 83% | 81% | 34 / 90 | 3.3 pp |
+| `hac` | 94–95% | 93–96% | 92–95% | 95% | 83% | 85% | 35 / 90 | 3.0 pp |
+| `hac_pw` | 94–95% | 92–96% | 93–95% | 95% | 83% | 83% | 33 / 90 | 3.0 pp |
+| `boot_ts` | 94–97% | 95–96% | 94–96% | 96% | 84% | 83% | 26 / 90 | 2.1 pp |
 
-They are scattered across papers, notebooks and R packages, and each is valid under
-different assumptions. sharpecheck puts them behind one typed API. It also measures how
-well each one keeps its promise under realistic return processes, and publishes the
-results.
+*Flagged < 93%: cells significantly below 95% after Holm correction across all 630
+(cell, method) tests and materially below 93%. Zero cells are flagged as over-covering.*
 
-| Area | Contents |
+![Two-sided 95% confidence interval coverage heatmap across six return processes](results/mc-quick/coverage_heatmap.png)
+
+Key takeaways and honest caveats:
+
+- **Overall default.** The studentized circular block bootstrap (`boot_ts`) is closest to
+  nominal overall (2.1 pp mean absolute error, 26/90 cells flagged), though mildly
+  conservative at small $T$ (96.8% under normal returns at $T = 60$, SR = 0; 13% wider than
+  `iid_normal`).
+- **iid returns.** Analytic and HAC methods cover 92.4–96.0% from $T = 60$ upward (six small-$T$
+  $t_5$ cells fall in 92–93%). `exact_nct` is exact under normality (94.0–95.4% across all 15
+  cells).
+- **Autocorrelated returns (AR(1), $\phi = 0.2$).** iid formulas (`iid_normal`, `exact_nct`,
+  `mertens`) drop to 88–90% at every $T$. `ar1`, `hac_pw`, and `boot_ts` repair this
+  (92.6–96.4%).
+- **Skewed, crash-prone returns.** At SR = 0.3, `iid_normal` and `exact_nct` stay at 82–84%
+  even at $T = 2{,}520$. `mertens`, `ar1`, and HAC recover at $T \ge 1{,}000$ (94–95%);
+  `boot_ts` reaches 96%.
+- **Volatility clustering (GARCH) and regime switching.** When $\text{SR} > 0$, **no tested
+  method reaches 95%**, even at $T = 2{,}520$ (81–84% under GARCH-$t_7$, 75–85% under regime
+  switching). Persistent squared-return dependence roughly doubles the true estimator variance
+  relative to the iid/AR(1) formulas (`sr_variance.csv`), and the Andrews AR(1) plug-in
+  bandwidth does not capture it. Treat every interval as too narrow under strongly persistent
+  volatility or regimes when SR is away from zero.
+- **Difference tests & multiple testing.** In the Ledoit–Wolf (2008) Table 1 replication
+  ([lw_table1_comparison.png](results/mc-quick/lw_table1_comparison.png)), 34 of 36 entries
+  agree within 3 SE (all 24 JKM, HAC, HACPW, and Boot-IID entries plus all six $b = 4$
+  Boot-TS entries). In the DSR experiment
+  ([dsr_fwer.png](results/mc-quick/dsr_fwer.png)), DSR with the true $N$ is very conservative
+  (0–3.2% FWER), undeflated PSR reaches 96–100% FWER at $N = 1{,}000$, and Holm over per-trial
+  PSR(0) p-values exceeds 5% under fat tails ($t_5$, up to 9.9% at $N = 1{,}000$, $T = 250$).
+- **1/N portfolio study (Ken French data, 1973–2026).** No allocation rule's Sharpe ratio
+  differs from 1/N at 5% after Romano–Wolf adjustment across the eight pre-registered
+  comparisons (closest: Ledoit–Wolf minimum variance on 25 size/book-to-market portfolios,
+  adjusted $p = 0.072$, raw $p = 0.014$).
+
+## What is included
+
+| Area | Methods & utilities |
 |---|---|
-| One Sharpe ratio | iid-normal, exact noncentral t, Mertens/Opdyke, AR(1)-adjusted, HAC (QS kernel, Andrews bandwidth, optional prewhitening), studentized circular block bootstrap; PSR (both published variance conventions), MinTRL, critical SR, power, annualization |
-| Two Sharpe ratios | Jobson-Korkie-Memmel, Ledoit-Wolf HAC, Ledoit-Wolf studentized bootstrap, block-size calibration (LW Algorithm 3.1) |
-| Many strategies | deflated Sharpe ratio (Gumbel and exact expected maximum, correlated trials), implied number of trials, pFDR/oFDR, Holm, Benjamini-Hochberg, Romano-Wolf stepdown, model confidence set (via `arch`), probability of backtest overfitting (CSCV) with stochastic dominance of the selected strategy ([docs/pbo.md](docs/pbo.md)) |
-| Validation | checkpointed Monte Carlo of coverage and size under six return processes, T = 60 to 2520, and a replication of the Ledoit-Wolf (2008) size table |
-| Application | 1/N against minimum-variance (sample and Ledoit-Wolf), inverse-volatility and HRP portfolios on Ken French data, with Romano-Wolf-adjusted tests |
+| One Sharpe ratio | `iid_normal` (Lo 2002), `exact_nct` (noncentral $t$), `mertens` (Mertens/Opdyke), `ar1` (LZL 2025), `hac` & `hac_pw` (QS kernel, Andrews bandwidth, optional Andrews–Monahan prewhitening), `boot_ts` (studentized circular block bootstrap); PSR (`variance_at="observed"` BLdP 2012 and `"null"` LZL 2025), MinTRL, critical SR, power, Lo (2002) annualization |
+| Two Sharpe ratios | Jobson–Korkie–Memmel (`jkm_test`), Ledoit–Wolf HAC (`lw_hac_test`), Ledoit–Wolf studentized block bootstrap (`lw_boot_test`), block-size calibration (LW Algorithm 3.1, `calibrate_block`) |
+| Many strategies | Deflated Sharpe ratio (`deflated_sharpe_ratio`, `dsr_test`) with Gumbel and exact equicorrelated expected maximum, implied trials, pFDR/oFDR, Holm, Benjamini–Hochberg, Romano–Wolf stepdown (`romano_wolf`), model confidence set (via `arch`), CSCV probability of backtest overfitting and empirical stochastic dominance (`sharpecheck.pbo`, [docs/pbo.md](docs/pbo.md)) |
+| Validation | Checkpointed, resumable Monte Carlo runner with hashed per-unit seeds, coverage/size/variance tables, Wilson intervals, Holm flags, and publication figures (`coverage_heatmap.png`, `lw_table1_comparison.png`, `dsr_fwer.png`) |
+| Application | Rolling 1/N vs inverse-volatility, sample GMV, Ledoit–Wolf GMV, and HRP backtest on Kenneth R. French Data Library series with joint Romano–Wolf inference |
 
 ## Install
 
-sharpecheck is installed from GitHub (it is not on PyPI):
+`sharpecheck` is installed from GitHub (not yet on PyPI):
 
 ```sh
 uv add git+https://github.com/h-a-forster/sharpecheck
@@ -43,13 +90,13 @@ uv add git+https://github.com/h-a-forster/sharpecheck
 uv sync
 ```
 
-It requires Python 3.11 or later, numpy, scipy, pandas, arch and threadpoolctl. matplotlib is used
-only for the Monte Carlo heatmap.
+Requires Python 3.11+, `numpy`, `scipy`, `pandas`, `arch`, and `threadpoolctl`. `matplotlib`
+is optional (used only to generate the Monte Carlo figures).
 
 ## Quick start
 
-Inputs are per-period **excess** returns. Every SR, standard error and interval is per
-period unless a function says otherwise.
+Inputs are per-period **excess** returns in decimals. Every SR, standard error, and interval
+is per period unless a function says otherwise.
 
 ```python
 import numpy as np
@@ -97,55 +144,28 @@ SR(fund) - SR(bench) = -0.0838 per period, T = 240
 LW bootstrap 95% interval: [-0.2027, 0.0351] (block 6, 4999 resamples)
 ```
 
-Add `--json` for machine-readable output. Other subcommands: `sharpecheck mc
-run|pilot|report` (Monte Carlo), `sharpecheck data fetch` (Ken French data) and
+Add `--json` for strict machine-readable JSON output (`NaN` serialized as `null`). Other
+subcommands: `sharpecheck mc run|pilot|report`, `sharpecheck data fetch`, and
 `sharpecheck portfolio run|report`.
 
-## Which interval should I trust?
+## Validation & reproduction
 
-These are short answers from the quick Monte Carlo profile ([REPORT.md](REPORT.md),
-`results/mc-quick/`):
+- Unit tests reproduce the published numeric examples of Bailey & López de Prado (2012, 2014)
+  and López de Prado, Lipton & Zoonekynd (2025); `scripts/reference_values.py` recomputes them
+  independently without importing `sharpecheck`.
+- The QS HAC estimator matches `arch` at fixed bandwidths to `1e-10`; Ledoit–Wolf covariance
+  shrinkage matches `scikit-learn`'s `ledoit_wolf` to `1e-12`; CSCV/PBO is checked against
+  exact noise laws and EVT oracles (`docs/pbo.md`).
+- The Monte Carlo runner is checkpointed per unit with hashed per-unit seeds, produces
+  identical results with 1 and multiple workers, and is verified replication by replication
+  against the public `sharpe_ci` and `psr_test` APIs.
 
-- **iid returns.** The analytic and HAC methods cover 92-96% from T = 60 (the low end is
-  Student t5 at T = 60), and `boot_ts` over-covers there (98% under normal returns). The
-  exact noncentral t is exact under normality.
-- **Autocorrelated returns** (AR(1), phi = 0.2). The iid formulas cover about 89%. Use
-  `ar1`, `hac_pw` or `boot_ts`; these give 93-97%.
-- **Skewed, crash-prone returns.** `iid_normal` and `exact_nct` stay near 83% at SR =
-  0.3 at any T. `mertens`, `ar1` and the HAC methods recover only at T >= 1000.
-- **GARCH volatility clustering or regime switching.** When SR > 0, no method reaches
-  95%. At SR = 0.3 and T = 2520 coverage is 81-83% under GARCH and 75-85% under regime
-  switching, because the true variance of the estimator is well above the formula value
-  (about twice under GARCH). At SR = 0 the GARCH cells are near nominal; regime
-  switching stays at 89-93%. Treat every interval as too narrow under these processes
-  when the SR is away from zero.
-- **Overall**, the studentized block bootstrap (`boot_ts`) is the closest to nominal,
-  but it is conservative at T = 60.
-
-Applied to 1/N against optimised portfolios on Ken French data (1973-2026), no rule's
-Sharpe ratio differs from 1/N at 5% after Romano-Wolf adjustment. The closest is
-Ledoit-Wolf minimum variance on the 25 size/book-to-market portfolios, with adjusted
-p = 0.072.
-
-## Validation
-
-- Unit tests reproduce the published numeric examples of Bailey and Lopez de Prado (2012,
-  2014) and Lopez de Prado, Lipton and Zoonekynd (2025). `scripts/reference_values.py`
-  recomputes them independently.
-- The QS HAC estimator equals `arch`'s at a fixed bandwidth to 1e-10. The Ledoit-Wolf
-  covariance matches scikit-learn's `ledoit_wolf`.
-- A Ledoit-Wolf (2008) Table 1 replication agrees in 34 of 36 entries. The two misses
-  are our fixed-block (b = 6) bootstrap, which is conservative; LW calibrate the block.
-- The Monte Carlo is checkpointed per unit with hashed seeds, and results are identical
-  with 1 and 3 workers. Every rate has a Wilson interval, and under-coverage flags use a
-  Holm correction.
-
-To reproduce the quick profile (about 30 minutes on 3 cores) and the portfolio study:
+To reproduce the `mc-quick` study (~40 wall-minutes on 4 cores) and the portfolio study:
 
 ```sh
-uv run sharpecheck mc pilot --config configs/mc_quick.toml
+uv run sharpecheck mc pilot --config configs/mc_quick.toml --workers 4
 uv run python scripts/run_with_retry.py --log runs/mc-quick/retry.log -- \
-    uv run sharpecheck mc run --config configs/mc_quick.toml --workers 3
+    uv run sharpecheck mc run --config configs/mc_quick.toml --workers 4
 uv run sharpecheck mc report --config configs/mc_quick.toml
 
 uv run sharpecheck data fetch --config configs/portfolio.toml
@@ -157,22 +177,23 @@ uv run sharpecheck portfolio report --config configs/portfolio.toml
 
 ```sh
 uv sync --group dev
-uv run pytest                 # add --runslow for the coverage simulations
+uv run pytest                 # add --runslow for Monte Carlo coverage/DGP checks
 uv run ruff check .
 uv run ruff format --check .
+uv run mypy                   # strict type check on src/
 ```
 
-See [AGENTS.md](AGENTS.md) for conventions and [docs/DESIGN.md](docs/DESIGN.md) for the
-formulas, references, validation strategy and study design.
+See [AGENTS.md](AGENTS.md) for conventions and [docs/DESIGN.md](docs/DESIGN.md) for formulas,
+references, validation strategy, and study design.
 
 ## Citation
 
-If you use sharpecheck, please cite it with the metadata in [CITATION.cff](CITATION.cff)
-and cite the papers behind the methods you use. They are listed in `docs/DESIGN.md`.
+If you use `sharpecheck`, please cite it with the metadata in [CITATION.cff](CITATION.cff)
+and cite the papers behind the methods you use (listed in `docs/DESIGN.md`).
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Ken French data are not redistributed; `sharpecheck data
-fetch` downloads them from the Kenneth R. French Data Library and records SHA-256
-checksums. That includes the monthly return panel derived from them, so the portfolio
-p-values cannot be regenerated after the library revises its files (REPORT section 6).
+MIT. See [LICENSE](LICENSE). Ken French data are not redistributed; `sharpecheck data fetch`
+downloads them from the Kenneth R. French Data Library and records SHA-256 checksums. That
+includes the monthly return panel derived from them, so the portfolio p-values cannot be
+regenerated after the library revises its files ([REPORT.md](REPORT.md), section 6).

@@ -229,6 +229,9 @@ def test_report_on_tiny_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert set(dsr["rule"]) == set(cfg["dsr"]["rules"])
     summary = json.loads((out / "summary.json").read_text())
     assert summary["n_units"] == len(runner.build_units(cfg))
+    assert summary["heatmap"] and (out / "coverage_heatmap.png").exists()
+    assert summary["lw_plot"] and (out / "lw_table1_comparison.png").exists()
+    assert summary["dsr_plot"] and (out / "dsr_fwer.png").exists()
     var = pd.read_csv(out / "sr_variance.csv")
     assert len(var) == 4 and (var["T_var_empirical"] > 0).all()
     one = pd.read_csv(out / "onesided.csv")
@@ -248,7 +251,8 @@ def test_wilson_interval() -> None:
     lo, hi = report.wilson_interval(95, 100)
     assert lo == pytest.approx(0.8882, abs=1e-4) and hi == pytest.approx(0.9785, abs=1e-4)
     assert report.wilson_interval(0, 10)[0] == 0.0
-    assert report.wilson_interval(10, 10)[1] == pytest.approx(1.0)
+    assert report.wilson_interval(0, 1000)[0] == 0.0
+    assert report.wilson_interval(10, 10)[1] == 1.0
     assert all(math.isnan(v) for v in report.wilson_interval(0, 0))
     with pytest.raises(ValueError):
         report.wilson_interval(11, 10)

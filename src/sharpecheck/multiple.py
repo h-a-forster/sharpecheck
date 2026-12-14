@@ -66,6 +66,8 @@ def romano_wolf(t_obs: ArrayLike, t_star: ArrayLike) -> FloatArray:
     ts = np.abs(np.asarray(t_star, dtype=np.float64))
     if t.ndim != 1 or ts.ndim != 2 or ts.shape[1] != t.size:
         raise ValueError(f"shapes must be (k,) and (B, k), got {t.shape} and {ts.shape}")
+    if ts.shape[0] < 1:
+        raise ValueError("t_star must have at least one bootstrap replication")
     if not np.all(np.isfinite(t)):
         raise ValueError("t_obs must be finite")
     ts = np.where(np.isfinite(ts), ts, 0.0)
