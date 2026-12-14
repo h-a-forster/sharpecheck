@@ -20,6 +20,7 @@ MODULES = [
     "sharpecheck.deflated",
     "sharpecheck.multiple",
     "sharpecheck.checkpoint",
+    "sharpecheck.ledger",
     "sharpecheck.data",
     "sharpecheck.portfolio.weights",
     "sharpecheck.portfolio.backtest",
