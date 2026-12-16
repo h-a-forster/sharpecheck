@@ -1,0 +1,46 @@
+{
+  "seed": 20261216,
+  "reps": 1000,
+  "n_boot": 499,
+  "level": 0.95,
+  "workers": 3,
+  "wall_seconds": 746.5,
+  "plot": true,
+  "cells": [
+    {
+      "dgp": "garch-t7",
+      "sr": 0.3,
+      "nobs": 250
+    },
+    {
+      "dgp": "garch-t7",
+      "sr": 0.3,
+      "nobs": 1000
+    },
+    {
+      "dgp": "garch-t7",
+      "sr": 0.3,
+      "nobs": 2520
+    },
+    {
+      "dgp": "regime",
+      "sr": 0.3,
+      "nobs": 250
+    },
+    {
+      "dgp": "regime",
+      "sr": 0.3,
+      "nobs": 1000
+    },
+    {
+      "dgp": "regime",
+      "sr": 0.3,
+      "nobs": 2520
+    },
+    {
+      "dgp": "ar1-0.2",
+      "sr": 0.3,
+      "nobs": 2520
+    }
+  ]
+}

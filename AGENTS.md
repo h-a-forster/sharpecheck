@@ -100,7 +100,7 @@ watch the progress log.
 
 ## Status and next steps
 
-Updated: 2026-12-14.
+Updated: 2026-12-16.
 
 Done:
 - Scaffold: package layout with typed stubs, CI, hygiene files, configs.
@@ -190,6 +190,12 @@ Done:
   `dsr.reps = 2000`, regenerated `results/mc-quick/` (1,128 units, 39.9 wall-min on 4 workers,
   266/630 Holm flags, LW Table 1 34/36), added `lw_table1_comparison.png` and `dsr_fwer.png`,
   and refreshed `README.md` and `REPORT.md`.
+- HAC sensitivity, LW Table 1 1%/10%, and portfolio Alg 3.1 + MCS (2026-12-16): added
+  `hac.newey_west_bandwidth` and `kernel`/`bandwidth` options on `single.hac_se`/`sharpe_ci`,
+  ran the GARCH/regime sensitivity study (`scripts/garch_regime_sensitivity.py`,
+  `results/sensitivity/`), transcribed LW (2008) Table 1 1% and 10% columns (`report.LW_TABLE1`,
+  100/108 agreement on `mc-quick`), and added secondary LW Algorithm 3.1 calibration and
+  squared-return MCS to `portfolio.study` (`results/portfolio/`, vintage `202610`).
 
 Open questions recorded for later milestones:
 - LW 2008 VAR DGPs: "mean 1, variance 1" read as the stationary law (DESIGN 6.3.2). The

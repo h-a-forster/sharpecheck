@@ -18,16 +18,41 @@ from scipy import stats
 from sharpecheck.checkpoint import UnitStore, config_hash
 from sharpecheck.multiple import holm
 
-#: Ledoit and Wolf (2008) Table 1, nominal 5%, T = 120, 5000 replications (percent).
+#: Ledoit and Wolf (2008) Table 1, nominal 1%, 5%, and 10%, T = 120, 5000 replications (percent).
 #: Columns: JKM, HAC, HACPW, Boot-IID, Boot-TS (calibrated block size).
-LW_TABLE1_5PCT: dict[str, dict[str, float]] = {
-    "normal-iid": {"jkm": 5.0, "hac": 5.3, "hac_pw": 5.4, "boot_iid": 4.9, "boot_ts": 4.8},
-    "t6-iid": {"jkm": 10.7, "hac": 6.7, "hac_pw": 6.9, "boot_iid": 5.2, "boot_ts": 5.0},
-    "normal-garch": {"jkm": 7.2, "hac": 7.1, "hac_pw": 7.2, "boot_iid": 6.0, "boot_ts": 5.5},
-    "t6-garch": {"jkm": 7.4, "hac": 7.7, "hac_pw": 7.5, "boot_iid": 6.9, "boot_ts": 5.7},
-    "normal-var": {"jkm": 9.5, "hac": 6.9, "hac_pw": 6.1, "boot_iid": 8.5, "boot_ts": 5.0},
-    "t6-var": {"jkm": 14.5, "hac": 7.9, "hac_pw": 7.3, "boot_iid": 7.3, "boot_ts": 5.1},
+LW_TABLE1: dict[float, dict[str, dict[str, float]]] = {
+    0.01: {
+        "normal-iid": {"jkm": 1.2, "hac": 1.2, "hac_pw": 1.2, "boot_iid": 1.1, "boot_ts": 1.0},
+        "t6-iid": {"jkm": 3.5, "hac": 1.9, "hac_pw": 2.1, "boot_iid": 1.4, "boot_ts": 1.3},
+        "normal-garch": {"jkm": 1.7, "hac": 1.8, "hac_pw": 1.8, "boot_iid": 1.5, "boot_ts": 1.1},
+        "t6-garch": {"jkm": 1.8, "hac": 2.0, "hac_pw": 2.0, "boot_iid": 1.6, "boot_ts": 1.2},
+        "normal-var": {"jkm": 2.5, "hac": 2.2, "hac_pw": 1.8, "boot_iid": 2.7, "boot_ts": 1.2},
+        "t6-var": {"jkm": 6.4, "hac": 2.6, "hac_pw": 2.2, "boot_iid": 1.8, "boot_ts": 1.1},
+    },
+    0.05: {
+        "normal-iid": {"jkm": 5.0, "hac": 5.3, "hac_pw": 5.4, "boot_iid": 4.9, "boot_ts": 4.8},
+        "t6-iid": {"jkm": 10.7, "hac": 6.7, "hac_pw": 6.9, "boot_iid": 5.2, "boot_ts": 5.0},
+        "normal-garch": {"jkm": 7.2, "hac": 7.1, "hac_pw": 7.2, "boot_iid": 6.0, "boot_ts": 5.5},
+        "t6-garch": {"jkm": 7.4, "hac": 7.7, "hac_pw": 7.5, "boot_iid": 6.9, "boot_ts": 5.7},
+        "normal-var": {"jkm": 9.5, "hac": 6.9, "hac_pw": 6.1, "boot_iid": 8.5, "boot_ts": 5.0},
+        "t6-var": {"jkm": 14.5, "hac": 7.9, "hac_pw": 7.3, "boot_iid": 7.3, "boot_ts": 5.1},
+    },
+    0.10: {
+        "normal-iid": {"jkm": 10.3, "hac": 10.3, "hac_pw": 10.7, "boot_iid": 10.1, "boot_ts": 9.6},
+        "t6-iid": {"jkm": 17.9, "hac": 12.4, "hac_pw": 12.5, "boot_iid": 10.3, "boot_ts": 9.9},
+        "normal-garch": {
+            "jkm": 12.8,
+            "hac": 12.5,
+            "hac_pw": 12.3,
+            "boot_iid": 12.4,
+            "boot_ts": 10.5,
+        },
+        "t6-garch": {"jkm": 13.7, "hac": 13.3, "hac_pw": 13.1, "boot_iid": 13.1, "boot_ts": 11.1},
+        "normal-var": {"jkm": 15.6, "hac": 12.4, "hac_pw": 10.8, "boot_iid": 15.6, "boot_ts": 9.7},
+        "t6-var": {"jkm": 22.5, "hac": 13.3, "hac_pw": 12.0, "boot_iid": 13.3, "boot_ts": 9.8},
+    },
 }
+LW_TABLE1_5PCT: dict[str, dict[str, float]] = LW_TABLE1[0.05]
 LW_REPS = 5000
 
 UNDER_MATERIAL = 0.93
@@ -164,8 +189,13 @@ def difference_table(store: UnitStore, units: list[tuple[str, dict[str, Any]]]) 
             row.update(_rate(int(k), int(c["n"]), "rejection_rate"))
             row["nan"] = c["nan"]
             lw_key = "boot_ts" if m.startswith("boot_ts") else m
-            lw = LW_TABLE1_5PCT.get(dgp, {}).get(lw_key)
-            if lw is not None and abs(float(al) - 0.05) < 1e-12:
+            al_f = float(al)
+            lw_table = next(
+                (tbl for ref_al, tbl in LW_TABLE1.items() if abs(al_f - ref_al) < 1e-12),
+                None,
+            )
+            lw = lw_table.get(dgp, {}).get(lw_key) if lw_table is not None else None
+            if lw is not None:
                 ours = k / c["n"]
                 p = (ours + lw / 100) / 2
                 tol = 3 * math.sqrt(p * (1 - p) * (1 / c["n"] + 1 / LW_REPS))
@@ -796,7 +826,13 @@ def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
         dif.to_csv(out / "difference.csv", index=False, float_format="%.6g")
         if "agree" in dif:
             sub = dif.dropna(subset=["agree"])
-            summary["lw_table1_agree"] = f"{int(sub['agree'].sum())}/{len(sub)}"
+            sub5 = sub[np.isclose(sub["alpha"], 0.05)]
+            summary["lw_table1_agree"] = f"{int(sub5['agree'].sum())}/{len(sub5)}"
+            summary["lw_table1_agree_all"] = f"{int(sub['agree'].sum())}/{len(sub)}"
+            summary["lw_table1_agree_by_alpha"] = {
+                f"{float(str(al)):g}": f"{int(g['agree'].sum())}/{len(g)}"
+                for al, g in sub.groupby("alpha")
+            }
         summary["lw_plot"] = difference_plot(dif, out / "lw_table1_comparison.png")
     if "dsr" in cfg:
         dsr = dsr_table(store, units)

@@ -8,7 +8,13 @@ import numpy as np
 import pytest
 from arch.covariance.kernel import Bartlett, Parzen, QuadraticSpectral
 
-from sharpecheck.hac import andrews_bandwidth, autocovariances, kernel_weights, long_run_cov
+from sharpecheck.hac import (
+    andrews_bandwidth,
+    autocovariances,
+    kernel_weights,
+    long_run_cov,
+    newey_west_bandwidth,
+)
 
 
 def test_kernel_weights_values() -> None:
@@ -163,3 +169,48 @@ def test_constant_column_ignored_in_bandwidth_and_lrc(const: float) -> None:
         lrc_r = long_run_cov(r, prewhiten=pw)
         assert lrc_y[0, 0] == pytest.approx(lrc_r[0, 0], rel=1e-12)
         assert lrc_y[0, 1] == 0.0 and lrc_y[1, 0] == 0.0 and lrc_y[1, 1] == 0.0
+
+
+def test_newey_west_bandwidth_hand_formula_and_invariance() -> None:
+    rng = np.random.default_rng(11)
+    t = 500
+    y = np.empty(t)
+    y[0] = 0.0
+    e = rng.standard_normal(t)
+    for i in range(1, t):
+        y[i] = 0.5 * y[i - 1] + e[i]
+    d = y - y.mean()
+    d = d / np.sqrt(np.mean(d * d))
+    for kernel, exp, q, mult in (
+        ("bartlett", 2 / 9, 1, 1.1447),
+        ("parzen", 4 / 25, 2, 2.6614),
+        ("qs", 2 / 25, 2, 1.3221),
+    ):
+        n = int(4.0 * (t / 100.0) ** exp)
+        g = [float(d[j:] @ d[: t - j]) / t for j in range(n + 1)]
+        s0 = g[0] + 2.0 * sum(g[1:])
+        sq = 2.0 * sum((j**q) * g[j] for j in range(1, n + 1))
+        hand = mult * ((sq / s0) ** 2 * t) ** (1.0 / (2 * q + 1))
+        assert newey_west_bandwidth(y, kernel) == pytest.approx(hand, rel=1e-12)
+    # Scale invariance, sign invariance, constant-column ignoring, and validation.
+    y2 = np.column_stack([y, -3.5 * y + 7.0, np.full(t, 0.1)])
+    assert newey_west_bandwidth(y2, "qs") == pytest.approx(newey_west_bandwidth(y, "qs"), rel=1e-12)
+    assert newey_west_bandwidth(np.full(t, 0.1), "qs") == 1.0
+    lrc_nw = long_run_cov(y, "qs", bandwidth="newey_west")
+    lrc_exp = long_run_cov(y, "qs", bandwidth=newey_west_bandwidth(y, "qs"))
+    assert np.allclose(lrc_nw, lrc_exp, rtol=1e-12)
+    with pytest.raises(ValueError, match="bandwidth"):
+        long_run_cov(y, "qs", bandwidth="bogus")  # type: ignore[arg-type]
+
+
+def test_sharpe_ci_hac_bandwidth_and_kernel_passthrough() -> None:
+    from sharpecheck.single import hac_se, sharpe_ci
+
+    rng = np.random.default_rng(12)
+    x = rng.standard_normal(300) * 0.02 + 0.004
+    ci_nw = sharpe_ci(x, "hac", bandwidth="newey_west", kernel="bartlett")
+    _, se_nw, _ = hac_se(x, prewhiten=False, bandwidth="newey_west", kernel="bartlett")
+    assert ci_nw.se == pytest.approx(se_nw, rel=1e-12)
+    ci_fix = sharpe_ci(x, "hac", bandwidth=15.0)
+    _, se_fix, _ = hac_se(x, prewhiten=False, bandwidth=15.0)
+    assert ci_fix.se == pytest.approx(se_fix, rel=1e-12)

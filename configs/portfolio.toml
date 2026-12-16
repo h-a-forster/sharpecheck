@@ -26,7 +26,12 @@ primary_period = "full"
 n_boot = 4999
 block = "cube-root"
 block_sensitivity = [1, 2, 4, 6, 8, 10]
-calibrate_block = false              # "should": LW Algorithm 3.1, K = 1000 pseudo series
+calibrate_block = true               # LW Algorithm 3.1 on primary period (secondary check)
+calibrate_pseudo = 500
+calibrate_boot = 299
+mcs = true                           # Hansen-Lunde-Nason MCS on squared excess returns (secondary)
+mcs_size = 0.10
+mcs_reps = 1000
 alpha = 0.05
 
 [run]

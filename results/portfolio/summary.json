@@ -7,30 +7,30 @@
   "data": {
     "ind10": {
       "file": "10_Industry_Portfolios_CSV.zip",
-      "sha256": "ebd937a4b995d821867aeb956a96f09a666386f38fa82516b7d1767ee4a49ae5",
-      "vintage": "202608",
-      "downloaded": "2026-10-23T22:36:30+00:00"
+      "sha256": "33f09b685ca024356d8240c4e9c7be3d4c445687a275714b9b94d64aefbb1ad1",
+      "vintage": "202610",
+      "downloaded": "2026-12-14T21:18:49+00:00"
     },
     "ff25": {
       "file": "25_Portfolios_5x5_CSV.zip",
-      "sha256": "e02edcd282d8993cf3133e71181665f888ecb57c202a99a9cbd6cdf7fc6b8429",
-      "vintage": "202608",
-      "downloaded": "2026-10-23T22:36:31+00:00"
+      "sha256": "2620276e6c6bc05e53ced0e329e4285ade808c5f27e195e4bf4615a87e1b1e81",
+      "vintage": "202610",
+      "downloaded": "2026-12-14T21:18:50+00:00"
     },
     "ff3": {
       "file": "F-F_Research_Data_Factors_CSV.zip",
-      "sha256": "593f4fbef03181bc0b22ff6292f217689dd1fb79355049ca905d95b262040a66",
-      "vintage": "202608",
-      "downloaded": "2026-10-23T22:36:31+00:00"
+      "sha256": "f1a8f8fbe751f733e5d4382744cbf0732160a288f10af8aba400867d8fa029ba",
+      "vintage": "202610",
+      "downloaded": "2026-12-14T21:18:51+00:00"
     }
   },
   "versions": {
-    "python": "3.13.1",
+    "python": "3.13.13",
     "numpy": "2.5.4",
     "scipy": "1.18.1",
     "pandas": "3.1.0",
     "arch": "8.0.0",
-    "sharpecheck": "0.1.0.dev0"
+    "sharpecheck": "0.1.0"
   },
   "config": {
     "name": "portfolio",
@@ -85,12 +85,67 @@
         8,
         10
       ],
-      "calibrate_block": false,
+      "calibrate_block": true,
+      "calibrate_pseudo": 500,
+      "calibrate_boot": 299,
+      "mcs": true,
+      "mcs_size": 0.1,
+      "mcs_reps": 1000,
       "alpha": 0.05
     },
     "run": {
       "workers": 3,
       "out_dir": "runs/portfolio"
     }
+  },
+  "calibrated_blocks": {
+    "ind10:inverse_vol": {
+      "block": 10,
+      "estimated_coverage": 0.95,
+      "p_lw_boot_calibrated": 0.1866
+    },
+    "ind10:gmv_sample": {
+      "block": 1,
+      "estimated_coverage": 0.958,
+      "p_lw_boot_calibrated": 0.7864
+    },
+    "ind10:gmv_lw": {
+      "block": 1,
+      "estimated_coverage": 0.956,
+      "p_lw_boot_calibrated": 0.6068
+    },
+    "ind10:hrp": {
+      "block": 1,
+      "estimated_coverage": 0.962,
+      "p_lw_boot_calibrated": 0.3442
+    },
+    "ff25:inverse_vol": {
+      "block": 6,
+      "estimated_coverage": 0.948,
+      "p_lw_boot_calibrated": 0.0314
+    },
+    "ff25:gmv_sample": {
+      "block": 8,
+      "estimated_coverage": 0.952,
+      "p_lw_boot_calibrated": 0.0222
+    },
+    "ff25:gmv_lw": {
+      "block": 8,
+      "estimated_coverage": 0.936,
+      "p_lw_boot_calibrated": 0.014
+    },
+    "ff25:hrp": {
+      "block": 4,
+      "estimated_coverage": 0.942,
+      "p_lw_boot_calibrated": 0.1886
+    }
+  },
+  "mcs_included": {
+    "ind10": [
+      "gmv_lw"
+    ],
+    "ff25": [
+      "gmv_lw"
+    ]
   }
 }

@@ -15,8 +15,10 @@ from numpy.typing import ArrayLike
 from sharpecheck._validation import FloatArray, as_float_2d, corrected_mean, zero_variance
 
 Kernel = Literal["bartlett", "parzen", "qs"]
+BandwidthRule = Literal["andrews", "newey_west"]
 
 KERNELS: tuple[Kernel, ...] = ("bartlett", "parzen", "qs")
+BANDWIDTH_RULES: tuple[BandwidthRule, ...] = ("andrews", "newey_west")
 
 #: Andrews (1991) and Andrews-Monahan (1992) cap on AR coefficients / singular values.
 AR_CAP = 0.97
@@ -88,6 +90,63 @@ def andrews_bandwidth(y: ArrayLike, kernel: Kernel = "qs") -> float:
     return float(1.3221 * (num2 / den * t) ** (1 / 5))
 
 
+def newey_west_bandwidth(y: ArrayLike, kernel: Kernel = "qs") -> float:
+    """Newey and West (1994) nonparametric automatic bandwidth (Table II).
+
+    Each column is demeaned and divided by its sample standard deviation (ignoring
+    near-constant columns), so the bandwidth is invariant to column rescaling and sign
+    flips. Sums diagonal sample autocovariances up to the kernel-specific truncation lag
+    ``n = floor(4 * (T / 100) ** r)`` with ``r = 2/9`` (Bartlett, ``q = 1``), ``4/25``
+    (Parzen, ``q = 2``), and ``2/25`` (QS, ``q = 2``). Returns ``1.0`` when all columns
+    are constant or the nonparametric spectral estimate is non-positive or zero.
+    """
+    _check_kernel(kernel)
+    arr = np.asarray(y, dtype=np.float64)
+    a = as_float_2d(arr.reshape(arr.shape[0], -1) if arr.ndim else arr, "y", min_rows=3)
+    t = a.shape[0]
+    mu = corrected_mean(a, axis=0)
+    a = a - mu
+    var = np.mean(a * a, axis=0)
+    const = zero_variance(var, mu)
+    if np.all(const):
+        return 1.0
+    active = a[:, ~const] / np.sqrt(var[~const])
+    if kernel == "bartlett":
+        exp, q, mult = 2.0 / 9.0, 1, 1.1447
+    elif kernel == "parzen":
+        exp, q, mult = 4.0 / 25.0, 2, 2.6614
+    else:
+        exp, q, mult = 2.0 / 25.0, 2, 1.3221
+    n = min(t - 1, max(1, int(4.0 * (t / 100.0) ** exp)))
+    s0 = float(np.sum(active * active) / t)
+    sq = 0.0
+    for j in range(1, n + 1):
+        gj = float(np.sum(active[j:] * active[: t - j]) / t)
+        s0 += 2.0 * gj
+        sq += 2.0 * (j**q) * gj
+    if not (s0 > 0.0 and sq != 0.0):
+        return 1.0
+    gamma_hat = (sq / s0) ** 2
+    return float(mult * (gamma_hat * t) ** (1.0 / (2 * q + 1)))
+
+
+def _resolve_bandwidth(
+    a: FloatArray, kernel: Kernel, bandwidth: float | BandwidthRule | None
+) -> float:
+    if bandwidth is None or bandwidth == "andrews":
+        return andrews_bandwidth(a, kernel)
+    if bandwidth == "newey_west":
+        return newey_west_bandwidth(a, kernel)
+    if isinstance(bandwidth, str):
+        raise ValueError(
+            f"bandwidth must be a positive float or one of {BANDWIDTH_RULES}, got {bandwidth!r}"
+        )
+    bw = float(bandwidth)
+    if not bw > 0:
+        raise ValueError(f"bandwidth must be positive, got {bandwidth}")
+    return bw
+
+
 def autocovariances(y: FloatArray) -> FloatArray:
     """All sample autocovariance matrices ``Gamma(j) = (1/T) sum_t y_t y_{t-j}'``, j=0..T-1.
 
@@ -122,7 +181,7 @@ def kernel_sum(y: FloatArray, kernel: Kernel, bandwidth: float) -> FloatArray:
 def long_run_cov(
     y: ArrayLike,
     kernel: Kernel = "qs",
-    bandwidth: float | None = None,
+    bandwidth: float | BandwidthRule | None = None,
     *,
     prewhiten: bool = False,
     dof_adjust: int = 0,
@@ -130,8 +189,9 @@ def long_run_cov(
     """Kernel estimate of the long-run covariance of the (T x k) series ``y``.
 
     ``y`` is demeaned internally. ``dof_adjust = d`` multiplies by T / (T - d) (Ledoit and
-    Wolf 2008 use d = 4 for the difference test). ``bandwidth=None`` uses
-    :func:`andrews_bandwidth` (on the prewhitened residuals when ``prewhiten``).
+    Wolf 2008 use d = 4 for the difference test). ``bandwidth=None`` or ``"andrews"`` uses
+    :func:`andrews_bandwidth`, ``"newey_west"`` uses :func:`newey_west_bandwidth` (on the
+    prewhitened residuals when ``prewhiten``), and a positive float fixes ``S_T``.
 
     Prewhitening (Andrews and Monahan 1992): OLS VAR(1) ``y_t = A y_{t-1} + e_t``; singular
     values of ``A`` above 0.97 are set to 0.97 and the residuals recomputed; the estimate
@@ -148,7 +208,12 @@ def long_run_cov(
     t, k = a.shape
     if not 0 <= dof_adjust < t:
         raise ValueError(f"dof_adjust must be in [0, T), got {dof_adjust}")
-    if bandwidth is not None and not bandwidth > 0:
+    if isinstance(bandwidth, str):
+        if bandwidth not in BANDWIDTH_RULES:
+            raise ValueError(
+                f"bandwidth must be a positive float or one of {BANDWIDTH_RULES}, got {bandwidth!r}"
+            )
+    elif bandwidth is not None and not bandwidth > 0:
         raise ValueError(f"bandwidth must be positive, got {bandwidth}")
     mu = corrected_mean(a, axis=0)
     a = a - mu
@@ -162,7 +227,7 @@ def long_run_cov(
     a = np.where(const, 0.0, a / np.where(const, 1.0, sd))
     scale: FloatArray = t / (t - dof_adjust) * np.outer(sd, sd)
     if not prewhiten:
-        bw = andrews_bandwidth(a, kernel) if bandwidth is None else float(bandwidth)
+        bw = _resolve_bandwidth(a, kernel, bandwidth)
         return scale * kernel_sum(a, kernel, bw)
     y0, y1 = a[:-1], a[1:]
     coef, *_ = np.linalg.lstsq(y0, y1, rcond=None)  # y1 ~ y0 @ coef, so A = coef.T
@@ -171,7 +236,7 @@ def long_run_cov(
     if np.any(sv > AR_CAP):
         amat = u @ np.diag(np.minimum(sv, AR_CAP)) @ vt
     e = y1 - y0 @ amat.T
-    bw = andrews_bandwidth(e, kernel) if bandwidth is None else float(bandwidth)
+    bw = _resolve_bandwidth(e, kernel, bandwidth)
     psi_e = kernel_sum(e, kernel, bw)
     binv = np.linalg.inv(np.eye(k) - amat)
     return scale * (binv @ psi_e @ binv.T)
