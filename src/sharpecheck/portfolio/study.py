@@ -33,8 +33,10 @@ def load_config(path: Path) -> dict[str, Any]:
         raise ValueError("backtest.benchmark must be one of backtest.rules")
     if cfg["inference"].get("block", "cube-root") != "cube-root":
         raise ValueError("inference.block must be 'cube-root'")
-    if cfg["inference"].get("calibrate_block", False):
-        raise ValueError("inference.calibrate_block is not implemented in the study")
+    if not isinstance(cfg["inference"].get("calibrate_block", False), bool):
+        raise ValueError("inference.calibrate_block must be a boolean")
+    if not isinstance(cfg["inference"].get("mcs", False), bool):
+        raise ValueError("inference.mcs must be a boolean")
     return cfg
 
 
@@ -169,9 +171,9 @@ def joint_diff_test(
 
 def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
     """Apply the pre-registered inference and write ``results/<name>/``."""
-    from sharpecheck.bootstrap import default_block
-    from sharpecheck.compare import jkm_test, lw_hac_test
-    from sharpecheck.multiple import holm
+    from sharpecheck.bootstrap import calibrate_block, default_block
+    from sharpecheck.compare import jkm_test, lw_boot_test, lw_hac_test
+    from sharpecheck.multiple import holm, model_confidence_set
     from sharpecheck.single import sharpe_ci
 
     cfg = load_config(config_path)
@@ -210,7 +212,8 @@ def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
     out = Path(out_dir) if out_dir is not None else Path("results") / str(cfg["name"])
     out.mkdir(parents=True, exist_ok=True)
     panel_months = pd.PeriodIndex(panel.index, freq="M")
-    test_rows, summary_rows, sens_rows = [], [], []
+    test_rows, summary_rows, sens_rows, cal_rows, mcs_rows = [], [], [], [], []
+    alpha = float(inf["alpha"])
     for period in inf["periods"]:
         mask = _period_mask(panel_months, period["start"], period["end"])
         x = panel.to_numpy()[mask]
@@ -278,6 +281,61 @@ def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
                             "p_lw_boot_romano_wolf": rb["p_rw"][i],
                         }
                     )
+            if inf.get("calibrate_block", False):
+                cands = tuple(int(b) for b in inf.get("block_sensitivity", [1, 2, 4, 6, 8, 10]))
+                n_pseudo = int(inf.get("calibrate_pseudo", 1000))
+                cal_boot = int(inf.get("calibrate_boot", 499))
+                for i, ((b0, j), lab) in enumerate(zip(pairs, labels, strict=True)):
+                    d, r = lab.split(":")
+                    pair_xy = np.column_stack([x[:, j], x[:, b0]])
+                    b_cal, g_map = calibrate_block(
+                        pair_xy,
+                        cands,
+                        level=1.0 - alpha,
+                        n_pseudo=n_pseudo,
+                        n_boot=cal_boot,
+                        seed=seed + 1000 + i,
+                    )
+                    res_cal = lw_boot_test(
+                        x[:, j], x[:, b0], block=b_cal, n_boot=n_boot, seed=seed + 2000 + i
+                    )
+                    cal_row: dict[str, Any] = {
+                        "dataset": d,
+                        "rule": r,
+                        "calibrated_block": b_cal,
+                        "estimated_coverage": g_map[b_cal],
+                        "p_lw_boot_calibrated": res_cal.pvalue,
+                        "n_pseudo": n_pseudo,
+                        "n_boot_cal": cal_boot,
+                    }
+                    for cb in cands:
+                        cal_row[f"g_b{cb}"] = g_map[cb]
+                    cal_rows.append(cal_row)
+            if inf.get("mcs", False):
+                mcs_size = float(inf.get("mcs_size", 0.10))
+                mcs_reps = int(inf.get("mcs_reps", 1000))
+                for d_i, d in enumerate(datasets):
+                    loss_df = pd.DataFrame(
+                        {r: (panel[f"{d}:{r}"].to_numpy()[mask] ** 2) for r in rules}
+                    )
+                    mcs_res = model_confidence_set(
+                        loss_df, size=mcs_size, block=blk, reps=mcs_reps, seed=seed + 3000 + d_i
+                    )
+                    inc = set(mcs_res["included"])
+                    for r in rules:
+                        mcs_rows.append(
+                            {
+                                "period": period["name"],
+                                "dataset": d,
+                                "rule": r,
+                                "mean_sq_excess_return": float(loss_df[r].mean()),
+                                "mcs_pvalue": float(mcs_res["pvalues"][r]),
+                                "included": r in inc,
+                                "size": mcs_size,
+                                "block": blk,
+                                "reps": mcs_reps,
+                            }
+                        )
     tests = pd.DataFrame(test_rows)
     tests.to_csv(out / "tests.csv", index=False, float_format="%.6g")
     pd.DataFrame(summary_rows).to_csv(out / "rules.csv", index=False, float_format="%.6g")
@@ -285,10 +343,15 @@ def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
         pd.DataFrame(sens_rows).to_csv(
             out / "block_sensitivity.csv", index=False, float_format="%.6g"
         )
+    if cal_rows:
+        pd.DataFrame(cal_rows).to_csv(
+            out / "calibrated_blocks.csv", index=False, float_format="%.6g"
+        )
+    if mcs_rows:
+        pd.DataFrame(mcs_rows).to_csv(out / "mcs.csv", index=False, float_format="%.6g")
     prim = tests[tests["primary"]]
-    alpha = float(inf["alpha"])
     sig = prim[prim["p_lw_boot_romano_wolf"] < alpha]
-    summary = {
+    summary: dict[str, Any] = {
         "primary_claim": {
             "period": inf["primary_period"],
             "alpha": alpha,
@@ -303,5 +366,19 @@ def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
         "versions": store.manifest.get("versions"),
         "config": cfg,
     }
+    if cal_rows:
+        summary["calibrated_blocks"] = {
+            f"{r['dataset']}:{r['rule']}": {
+                "block": int(r["calibrated_block"]),
+                "estimated_coverage": float(r["estimated_coverage"]),
+                "p_lw_boot_calibrated": float(r["p_lw_boot_calibrated"]),
+            }
+            for r in cal_rows
+        }
+    if mcs_rows:
+        summary["mcs_included"] = {
+            d: [r["rule"] for r in mcs_rows if r["dataset"] == d and r["included"]]
+            for d in datasets
+        }
     (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
     return out

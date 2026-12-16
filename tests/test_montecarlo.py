@@ -225,9 +225,14 @@ def test_report_on_tiny_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert (cov["coverage_lo"] <= cov["coverage"]).all()
     dif = pd.read_csv(out / "difference.csv")
     assert "lw2008" in dif.columns
+    for al in (0.01, 0.05, 0.10):
+        sub_al = dif[np.isclose(dif["alpha"], al)]
+        assert sub_al["lw2008"].notna().all()
+        assert sub_al["agree"].notna().all()
     dsr = pd.read_csv(out / "dsr.csv")
     assert set(dsr["rule"]) == set(cfg["dsr"]["rules"])
     summary = json.loads((out / "summary.json").read_text())
+    assert set(summary["lw_table1_agree_by_alpha"]) == {"0.01", "0.05", "0.1"}
     assert summary["n_units"] == len(runner.build_units(cfg))
     assert summary["heatmap"] and (out / "coverage_heatmap.png").exists()
     assert summary["lw_plot"] and (out / "lw_table1_comparison.png").exists()
@@ -272,7 +277,9 @@ def test_lw_table_matches_reference_script() -> None:
         "Normal-VAR": "normal-var",
         "t6-VAR": "t6-var",
     }
-    for paper, ours in keys.items():
-        row = report.LW_TABLE1_5PCT[ours]
-        vals = (row["jkm"], row["hac"], row["hac_pw"], row["boot_iid"], row["boot_ts"])
-        assert f'"{paper}": ({", ".join(f"{v}" for v in vals)})' in src
+    for al, tbl in report.LW_TABLE1.items():
+        assert al in (0.01, 0.05, 0.10)
+        for paper, ours in keys.items():
+            row = tbl[ours]
+            vals = (row["jkm"], row["hac"], row["hac_pw"], row["boot_iid"], row["boot_ts"])
+            assert f'"{paper}": ({", ".join(f"{v}" for v in vals)})' in src

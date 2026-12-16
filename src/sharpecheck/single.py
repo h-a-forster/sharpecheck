@@ -200,12 +200,20 @@ def nct_interval(
     return lo, hi, True
 
 
-def hac_se(x: ArrayLike, *, prewhiten: bool = False) -> tuple[float, float, dict[str, Any]]:
+def hac_se(
+    x: ArrayLike,
+    *,
+    prewhiten: bool = False,
+    kernel: Literal["bartlett", "parzen", "qs"] = "qs",
+    bandwidth: float | Literal["andrews", "newey_west"] | None = None,
+) -> tuple[float, float, dict[str, Any]]:
     """Delta-method HAC standard error of the ddof-0 SR (DESIGN 4.2.5).
 
-    QS kernel, Andrews (1991) bandwidth, ``T/(T-2)`` adjustment, optional Andrews-Monahan
-    prewhitening. Returns ``(sr_hat, se, details)``; ``se`` is ``nan`` with
-    ``details["reason"]`` when the long-run variance is not positive or the variance is zero.
+    Defaults to the QS kernel with Andrews (1991) bandwidth, ``T/(T-2)`` adjustment, and
+    optional Andrews-Monahan prewhitening. ``bandwidth`` may also be ``"newey_west"``
+    (Newey and West 1994) or a positive float. Returns ``(sr_hat, se, details)``; ``se``
+    is ``nan`` with ``details["reason"]`` when the long-run variance is not positive or
+    the variance is zero.
     """
     from sharpecheck.hac import long_run_cov
 
@@ -220,7 +228,7 @@ def hac_se(x: ArrayLike, *, prewhiten: bool = False) -> tuple[float, float, dict
     grad = np.array([gam / var**1.5, -mu / (2 * var**1.5)])
     y = np.column_stack([a - mu, a * a - gam])
     try:
-        psi = long_run_cov(y, "qs", prewhiten=prewhiten, dof_adjust=2)
+        psi = long_run_cov(y, kernel, bandwidth=bandwidth, prewhiten=prewhiten, dof_adjust=2)
     except np.linalg.LinAlgError as exc:
         return sr, math.nan, {"reason": f"long-run covariance failed: {exc}"}
     v = float(grad @ psi @ grad)
@@ -238,13 +246,16 @@ def sharpe_ci(
     block: int | None = None,
     n_boot: int = 999,
     seed: int | np.random.Generator | None = None,
+    kernel: Literal["bartlett", "parzen", "qs"] = "qs",
+    bandwidth: float | Literal["andrews", "newey_west"] | None = None,
 ) -> SharpeInterval:
     """Confidence interval for the per-period Sharpe ratio of ``x`` by ``method``.
 
     ``block``, ``n_boot`` and ``seed`` apply to ``boot_ts`` only (default block size
-    ``round(T ** (1/3))``, DESIGN 4.4). ``side="lower"`` gives a one-sided lower bound
-    (``upper = inf``), ``"upper"`` a one-sided upper bound. The estimate is always the
-    ddof-0 sample SR.
+    ``round(T ** (1/3))``, DESIGN 4.4). ``kernel`` and ``bandwidth`` apply to ``hac`` and
+    ``hac_pw`` (defaults: ``"qs"`` and Andrews 1991 automatic bandwidth). ``side="lower"``
+    gives a one-sided lower bound (``upper = inf``), ``"upper"`` a one-sided upper bound.
+    The estimate is always the ddof-0 sample SR.
     """
     check_level(level)
     _check_side(side)
@@ -275,7 +286,7 @@ def sharpe_ci(
             det["approximation"] = "normal (noncentral t root not found)"
         return SharpeInterval(method, m.sr, lo, hi, level, math.nan, t, det)
     if method in ("hac", "hac_pw"):
-        _, se, det = hac_se(a, prewhiten=method == "hac_pw")
+        _, se, det = hac_se(a, prewhiten=method == "hac_pw", kernel=kernel, bandwidth=bandwidth)
         return _normal_interval(method, m.sr, se, t, level, side, det)
     from sharpecheck.bootstrap import default_block, studentized_sr_boot
 

@@ -160,6 +160,12 @@
   "nct_fallback_bounds": 0,
   "heatmap": true,
   "lw_table1_agree": "34/36",
+  "lw_table1_agree_all": "100/108",
+  "lw_table1_agree_by_alpha": {
+    "0.01": "33/36",
+    "0.05": "34/36",
+    "0.1": "33/36"
+  },
   "lw_plot": true,
   "dsr_plot": true
 }

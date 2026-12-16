@@ -1,0 +1,11 @@
+period,dataset,rule,mean_sq_excess_return,mcs_pvalue,included,size,block,reps
+full,ind10,equal,0.00193531,0,False,0.1,9,1000
+full,ind10,inverse_vol,0.00178292,0,False,0.1,9,1000
+full,ind10,gmv_sample,0.00136569,0.003,False,0.1,9,1000
+full,ind10,gmv_lw,0.0013041,1,True,0.1,9,1000
+full,ind10,hrp,0.00165265,0.003,False,0.1,9,1000
+full,ff25,equal,0.00280025,0,False,0.1,9,1000
+full,ff25,inverse_vol,0.00266496,0,False,0.1,9,1000
+full,ff25,gmv_sample,0.00163128,0,False,0.1,9,1000
+full,ff25,gmv_lw,0.00142659,1,True,0.1,9,1000
+full,ff25,hrp,0.00254667,0,False,0.1,9,1000

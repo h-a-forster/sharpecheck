@@ -32,16 +32,27 @@ design are listed in `docs/DESIGN.md` section 13.
   stays at 89.1–93.6%. The cause is measured directly: empirical $T\,\text{Var}(\widehat{\text{SR}})$
   is about twice what the iid and AR(1) formulas predict (`sr_variance.csv`), and the Andrews
   AR(1) plug-in bandwidth does not capture that persistence.
-- Our Ledoit–Wolf (2008) Table 1 replication agrees in 34 of 36 entries, including all 24 JKM,
-  HAC, HACPW, and Boot-IID entries and all six fixed-block $b = 4$ Boot-TS entries. The two
-  misses are fixed-block $b = 6$ Boot-TS, which is conservative (LW calibrate the block).
+- Our Ledoit–Wolf (2008) Table 1 replication agrees in 34 of 36 entries at $\alpha = 5\%$ and
+  **100 of 108 entries** across all three published nominal levels (33/36 at 1%, 34/36 at 5%,
+  33/36 at 10%), including all 18/18 fixed-block $b = 4$ Boot-TS entries and all 54/54 HAC,
+  HACPW, and Boot-IID entries.
+- Sensitivity check (`results/sensitivity/garch_regime_sensitivity.csv`, $R = 1{,}000$,
+  SR = 0.3, $T = 2{,}520$): under `regime`, replacing Andrews' AR(1) bandwidth with
+  Newey–West (1994) lifts HAC coverage from 88.1% to 91.5% (Bartlett 92.4%), and a larger
+  bandwidth ($S_T = T^{1/2} = 50$) or matched block-SE bootstrap ($b = 50$) restores nominal
+  coverage (94.2% and 94.4%). Under `garch-t7`, larger bandwidths and matched block-SE
+  bootstrap lift coverage from 84.6% to 89.4%–91.1%, but volatility persistence
+  ($\alpha + \beta = 0.98$) still leaves a shortfall even at $S_T = b = 100$.
 - On correlated trials ($R = 2{,}000$ per cell), DSR with the true $N$ is very conservative
   (0–3.2% FWER). Undeflated PSR is badly oversized, up to 100% FWER. Holm over per-trial PSR(0)
   p-values exceeds 5% in four cells (including three fat-tailed $t_5$ cells at $\rho = 0$, up
   to 9.9%), and `lzl_max` exceeds 5% in 15 of 36 cells (up to 8.3%).
-- Portfolio study: no rule's Sharpe ratio differs from 1/N at 5% after the pre-registered
-  Romano–Wolf adjustment. The closest is Ledoit–Wolf minimum variance on the 25
-  size/book-to-market portfolios: adjusted $p = 0.072$, raw $p = 0.014$.
+- Portfolio study (vintage `202610`, 640 months): no rule's Sharpe ratio differs from 1/N at
+  5% after the pre-registered Romano–Wolf adjustment. The closest is Ledoit–Wolf minimum
+  variance on the 25 size/book-to-market portfolios: adjusted $p = 0.063$, raw $p = 0.012$.
+  LW Algorithm 3.1 calibrates $b = 8$ for `ff25` GMV (next to the pre-registered $b = 9$),
+  while the Hansen–Lunde–Nason MCS on squared excess returns selects `gmv_lw` alone on both
+  datasets (lowest out-of-sample variance).
 
 ## 1. What was run
 
@@ -143,14 +154,59 @@ The main surprise relative to the pre-registered expectations is that HAC does n
 GARCH and regime-switching cells at large $T$: the design anticipated small-sample issues for
 HAC, not a shortfall that persists at $T = 2{,}520$.
 
+### Sensitivity: HAC bandwidth and block-bootstrap block size
+
+![HAC bandwidth and block-bootstrap sensitivity under GARCH and regime switching](results/sensitivity/garch_regime_sensitivity.png)
+
+Files: `results/sensitivity/garch_regime_sensitivity.csv`, `results/sensitivity/summary.json`
+(`scripts/garch_regime_sensitivity.py`, seed `20261216`, $R = 1{,}000$ replications per cell,
+$B = 499$, SR = 0.3, $T \in \{250, 1000, 2520\}$ plus an `ar1-0.2` control at $T = 2{,}520$).
+
+To separate bandwidth selection from block size and studentizing SE, we compare Andrews (1991),
+Newey–West (1994) (QS and Bartlett, with and without VAR(1) prewhitening), fixed QS bandwidths
+$S_T \in \{T^{1/3}, T^{1/2}, 2T^{1/2}\}$, and `boot_ts` across block sizes
+$b \in \{T^{1/3}, 2T^{1/3}, T^{1/2}, 2T^{1/2}\}$ using both the default prewhitened Andrews
+HAC SE (`boot_ts_hacse`) and a matched Götze–Künsch block-sum SE (`boot_ts_blockse`).
+
+At $T = 2{,}520$, SR = 0.3 (95% Wilson half-width ~1.4–2.1 pp):
+
+| Variant | `garch-t7` cov (mean SE / emp SD) | `regime` cov (mean SE / emp SD) | `ar1-0.2` control |
+|---|---|---|---|
+| `hac_andrews` (QS, Andrews) | 84.8% (0.722, $\bar{S}_T = 2.9$) | 88.1% (0.793, $\bar{S}_T = 4.2$) | 94.5% |
+| `hac_pw_andrews` (QS, PW Andrews) | 84.6% (0.720, $\bar{S}_T = 2.9$) | 86.1% (0.755, $\bar{S}_T = 4.2$) | 95.2% |
+| `hac_nw94` (QS, Newey–West 1994) | 85.8% (0.744, $\bar{S}_T = 9.4$) | 91.5% (0.894, $\bar{S}_T = 10.8$) | 94.5% |
+| `hac_bartlett_nw94` (Bartlett, NW94) | 86.9% (0.762, $\bar{S}_T = 20.4$) | 92.4% (0.932, $\bar{S}_T = 23.2$) | 94.1% |
+| `hac_bw_sqrt` (QS, $S_T = 50$) | 88.4% (0.818) | **94.2%** (0.998) | 94.1% |
+| `hac_bw_2sqrt` (QS, $S_T = 100$) | 89.4% (0.856) | 93.2% (0.990) | 94.0% |
+| `boot_ts_hacse` ($b = 14 \to 100$) | 84.6% $\to$ 89.3% (0.720) | 86.9% $\to$ 89.1% (0.755) | 94.9% $\to$ 97.1% |
+| `boot_ts_blockse` ($b = 14 \to 50 \to 100$) | 85.8% $\to$ 89.6% $\to$ **91.1%** (0.835) | 91.2% $\to$ **94.4%** $\to$ 94.2% (0.971) | 94.7% $\to$ 95.3% $\to$ 96.2% |
+
+Two findings stand out:
+
+1. **Regime switching is a bandwidth problem, and matching the studentizing SE matters.**
+   Andrews' AR(1) plug-in picks $\bar{S}_T = 4.2$, missing the slow $0.88^k$ decay of the regime
+   process. Switching to Newey–West (1994) raises coverage to 91.5%–92.4%, and $S_T = 50$
+   recovers 94.2% (SE ratio 0.998). For `boot_ts`, increasing the resampling block size alone
+   (`boot_ts_hacse`, which still scales the original statistic by the Andrews `hac_pw` SE)
+   caps out at 89.1%; matching the original-data SE to the Götze–Künsch block SE at the same
+   $b$ reaches **94.4%** at $b = 50$ (and 93.9%–94.1% already at $T = 1{,}000$).
+2. **Persistent GARCH-t7 improves substantially but does not reach 95% even at $S_T = b = 100$.**
+   With $\alpha + \beta = 0.98$ (half-life ~34 lags) and heavy $t_7$ tails, moving from
+   Andrews ($\bar{S}_T = 2.9$, 84.6%) to $S_T = 100$ (89.4%) or matched block-SE bootstrap at
+   $b = 100$ (91.1%) closes roughly half the gap, but the mean SE still reaches only 84–86% of
+   the empirical SD of $\widehat{\text{SR}}$. On the `ar1-0.2` control, all variants stay in
+   94.0%–96.2% (except `boot_ts_hacse` at $b = 100$: 97.1%).
+
 ## 3. Ledoit–Wolf (2008) Table 1 replication
 
 ![Ledoit-Wolf (2008) Table 1 size replication](results/mc-quick/lw_table1_comparison.png)
 
-File: `results/mc-quick/difference.csv`. Nominal 5%, $T = 120$, 5,000 replications, $M = 499$.
-The agreement criterion is $|\text{ours} - \text{LW}| \le 3\sqrt{p(1 - p)(1/5000 + 1/5000)}$,
-with $p$ the pooled rate. Boot-TS uses fixed blocks $b = 4$ and $b = 6$, whereas LW calibrate
-the block size.
+File: `results/mc-quick/difference.csv`. Nominal 1%, 5%, and 10%, $T = 120$, 5,000
+replications, $M = 499$. The agreement criterion is
+$|\text{ours} - \text{LW}| \le 3\sqrt{p(1 - p)(1/5000 + 1/5000)}$, with $p$ the pooled rate.
+Boot-TS uses fixed blocks $b = 4$ and $b = 6$, whereas LW calibrate the block size.
+
+**Nominal $\alpha = 5\%$** (34 of 36 agree):
 
 | DGP | JKM ours / LW | HAC | HACPW | Boot-IID | Boot-TS $b=4$ | Boot-TS $b=6$ |
 |---|---|---|---|---|---|---|
@@ -161,8 +217,28 @@ the block size.
 | Normal-VAR | 9.1 / 9.5 | 7.0 / 6.9 | 6.1 / 6.1 | 8.6 / 8.5 | 4.3 / 5.0 | 3.8 / 5.0 |
 | $t_6$-VAR | 12.5 / 14.5 | 7.6 / 7.9 | 6.4 / 7.3 | 8.0 / 7.3 | 4.2 / 5.1 | **3.7** / 5.1 |
 
-Bold entries fail the 3-SE agreement criterion (34 of 36 agree). Every qualitative finding of
-LW (2008) reproduces:
+**Nominal $\alpha = 1\%$** (33 of 36 agree) and **$\alpha = 10\%$** (33 of 36 agree; **100 of 108** overall):
+
+| Level / DGP | JKM ours / LW | HAC | HACPW | Boot-IID | Boot-TS $b=4$ | Boot-TS $b=6$ |
+|---|---|---|---|---|---|---|
+| 1% Normal-IID | 1.0 / 1.2 | 1.1 / 1.2 | 1.4 / 1.2 | 0.8 / 1.1 | 0.7 / 1.0 | **0.3** / 1.0 |
+| 1% $t_6$-IID | 3.0 / 3.5 | 2.0 / 1.9 | 2.2 / 2.1 | 1.3 / 1.4 | 1.0 / 1.3 | 0.8 / 1.3 |
+| 1% Normal-GARCH | 1.6 / 1.7 | 1.6 / 1.8 | 1.7 / 1.8 | 1.3 / 1.5 | 0.9 / 1.1 | 0.7 / 1.1 |
+| 1% $t_6$-GARCH | 1.8 / 1.8 | 2.1 / 2.0 | 2.1 / 2.0 | 1.7 / 1.6 | 1.1 / 1.2 | 0.9 / 1.2 |
+| 1% Normal-VAR | 2.8 / 2.5 | 1.8 / 2.2 | 1.7 / 1.8 | 2.5 / 2.7 | 0.8 / 1.2 | **0.6** / 1.2 |
+| 1% $t_6$-VAR | **4.1** / 6.4 | 1.8 / 2.6 | 1.6 / 2.2 | 2.0 / 1.8 | 0.7 / 1.1 | 0.6 / 1.1 |
+| 10% Normal-IID | 9.8 / 10.3 | 10.2 / 10.3 | 10.3 / 10.7 | 9.4 / 10.1 | 8.4 / 9.6 | **7.6** / 9.6 |
+| 10% $t_6$-IID | 16.0 / 17.9 | 12.4 / 12.4 | 12.9 / 12.5 | 10.9 / 10.3 | 9.9 / 9.9 | 8.8 / 9.9 |
+| 10% Normal-GARCH | 12.0 / 12.8 | 11.8 / 12.5 | 11.8 / 12.3 | 11.6 / 12.4 | 10.2 / 10.5 | 9.3 / 10.5 |
+| 10% $t_6$-GARCH | 12.7 / 13.7 | 12.6 / 13.3 | 12.9 / 13.1 | 12.5 / 13.1 | 10.9 / 11.1 | 10.0 / 11.1 |
+| 10% Normal-VAR | 15.8 / 15.6 | 12.0 / 12.4 | 11.0 / 10.8 | 15.1 / 15.6 | 8.9 / 9.7 | 8.2 / 9.7 |
+| 10% $t_6$-VAR | **19.8** / 22.5 | 13.5 / 13.3 | 12.3 / 12.0 | 14.3 / 13.3 | 9.1 / 9.8 | **8.1** / 9.8 |
+
+Bold entries fail the 3-SE agreement criterion (100 of 108 agree across 1%, 5%, and 10%:
+all 18/18 HAC, 18/18 HACPW, 18/18 Boot-IID, and 18/18 Boot-TS $b = 4$ entries agree; six of
+the eight misses are conservative fixed-block $b = 6$ Boot-TS, and two are $t_6$-VAR JKM at
+1% and 10%, consistent with the documented stationary-vs-innovation law ambiguity in
+`t6-var`). Every qualitative finding of LW (2008) reproduces:
 
 - JKM is severely liberal under fat tails and serial correlation (12.5% for $t_6$-VAR).
 - HAC and HACPW are mildly liberal at $T = 120$ (6.1–7.6%).
@@ -225,12 +301,13 @@ Expectation 7 is therefore mixed:
 
 ## 5. 1/N versus optimised portfolios
 
-Files: `results/portfolio/tests.csv`, `rules.csv`, `block_sensitivity.csv`, `summary.json`.
+Files: `results/portfolio/tests.csv`, `rules.csv`, `block_sensitivity.csv`,
+`calibrated_blocks.csv`, `mcs.csv`, `summary.json`.
 
-Data: Kenneth R. French Data Library, vintage `202608` (CRSP), value-weighted monthly returns
+Data: Kenneth R. French Data Library, vintage `202610` (CRSP), value-weighted monthly returns
 of 10 industry and 25 size/book-to-market portfolios minus the one-month T-bill. SHA-256
 checksums are recorded in `results/portfolio/summary.json`. Rules are re-estimated monthly on
-the previous 120 months. Out-of-sample period: 1973-07 to 2026-08 (638 months).
+the previous 120 months. Out-of-sample period: 1973-07 to 2026-10 (640 months).
 
 **Primary test** (fixed in DESIGN 5.4 before the run): LW studentized circular block bootstrap,
 two-sided, $M = 4{,}999$, block 9, Romano–Wolf adjusted over the 8 comparisons against 1/N,
@@ -238,16 +315,16 @@ full period, $\alpha = 0.05$. **Result: no rule is significantly different from 
 
 | Dataset | Rule | SR (monthly) | 95% CI (`boot_ts`) | SR − SR(1/N) | raw $p$ | Romano–Wolf $p$ | JKM $p$ |
 |---|---|---|---|---|---|---|---|
-| ind10 | 1/N | 0.159 | [0.071, 0.248] | | | | |
-| ind10 | `inverse_vol` | 0.163 | [0.074, 0.253] | 0.004 | 0.168 | 0.438 | 0.174 |
-| ind10 | `gmv_sample` | 0.166 | [0.087, 0.245] | 0.007 | 0.831 | 0.831 | 0.820 |
-| ind10 | `gmv_lw` | 0.172 | [0.093, 0.252] | 0.013 | 0.641 | 0.700 | 0.624 |
-| ind10 | `hrp` | 0.166 | [0.078, 0.254] | 0.007 | 0.319 | 0.573 | 0.319 |
-| ff25 | 1/N | 0.160 | [0.070, 0.249] | | | | |
-| ff25 | `inverse_vol` | 0.164 | [0.074, 0.255] | 0.005 | 0.028 | 0.127 | 0.009 |
-| ff25 | `gmv_sample` | 0.241 | [0.152, 0.330] | 0.082 | 0.032 | 0.127 | 0.021 |
-| ff25 | `gmv_lw` | 0.234 | [0.142, 0.327] | 0.075 | 0.014 | 0.072 | 0.010 |
-| ff25 | `hrp` | 0.164 | [0.073, 0.254] | 0.004 | 0.273 | 0.573 | 0.259 |
+| ind10 | 1/N | 0.159 | [0.069, 0.249] | | | | |
+| ind10 | `inverse_vol` | 0.163 | [0.072, 0.253] | 0.004 | 0.181 | 0.481 | 0.192 |
+| ind10 | `gmv_sample` | 0.167 | [0.087, 0.246] | 0.008 | 0.804 | 0.804 | 0.794 |
+| ind10 | `gmv_lw` | 0.172 | [0.091, 0.253] | 0.014 | 0.632 | 0.689 | 0.616 |
+| ind10 | `hrp` | 0.165 | [0.076, 0.254] | 0.006 | 0.362 | 0.557 | 0.362 |
+| ff25 | 1/N | 0.158 | [0.067, 0.249] | | | | |
+| ff25 | `inverse_vol` | 0.162 | [0.071, 0.254] | 0.004 | 0.032 | 0.119 | 0.010 |
+| ff25 | `gmv_sample` | 0.242 | [0.151, 0.333] | 0.084 | 0.023 | 0.102 | 0.016 |
+| ff25 | `gmv_lw` | 0.234 | [0.139, 0.329] | 0.076 | 0.012 | 0.063 | 0.009 |
+| ff25 | `hrp` | 0.162 | [0.071, 0.254] | 0.004 | 0.216 | 0.481 | 0.204 |
 
 Annualized SR ($\times \sqrt{12}$, iid scaling) for the `ff25` minimum-variance rules: 0.84
 (sample) and 0.81 (Ledoit–Wolf), against 0.55 for 1/N. Mean monthly turnover is 0.82 for `ff25`
@@ -260,17 +337,26 @@ Secondary evidence:
   Uppal used) and three by the bootstrap. This illustrates how a 1/N comparison can appear
   significant without multiplicity control.
 - Holm-adjusted JKM and LW HAC p-values are all above 0.05.
-- In both the DGU era (1973-07 to 2004-11) and post-publication (2004-12 to 2026-08), the
-  smallest Romano–Wolf adjusted p-value is 0.120.
-- Block-size sensitivity: for every $b \in \{2, 4, 6, 8, 10\}$, all adjusted p-values stay above
-  0.05 (`ff25` Ledoit–Wolf GMV: 0.057–0.079). With $b = 1$ (Boot-IID, treating months as
-  independent with the iid SE), two `ff25` comparisons fall below 0.05 (`inverse_vol` 0.037,
-  `gmv_lw` 0.047). Monthly portfolio returns are serially dependent, so $b = 1$ is inappropriate
-  and the pre-registered test uses $b = 9$; the conclusion holds across all dependent block
-  sizes, though it sits close to 0.05.
-
-Calibrated block size (LW Algorithm 3.1) and the model confidence set were not run (both were
-"should" items, `calibrate_block = false` in `configs/portfolio.toml`).
+- In both the DGU era (1973-07 to 2004-11) and post-publication (2004-12 to 2026-10), the
+  smallest Romano–Wolf adjusted p-value is 0.139.
+- Block-size sensitivity (`block_sensitivity.csv`): for every $b \in \{4, 6, 8, 10\}$, all
+  adjusted p-values stay above 0.05 (`ff25` Ledoit–Wolf GMV: 0.051–0.064). At $b = 2$,
+  `ff25:gmv_lw` dips to 0.046; with $b = 1$ (Boot-IID, treating months as independent with the
+  iid SE), two `ff25` comparisons fall below 0.05 (`inverse_vol` 0.042, `gmv_lw` 0.042).
+- **LW Algorithm 3.1 block calibration** (`calibrated_blocks.csv`, $K = 500$ pseudo series,
+  $M_{\text{cal}} = 299$, candidates $\{1, 2, 4, 6, 8, 10\}$): for `ff25`, the three
+  comparisons with small raw p-values calibrate to $b = 8$ (`gmv_lw`, raw $p = 0.014$;
+  `gmv_sample`, raw $p = 0.022$) and $b = 6$ (`inverse_vol`, raw $p = 0.031$), right next to
+  the pre-registered $b = 9$, and `hrp` calibrates to $b = 4$ ($p = 0.189$). For `ind10`,
+  `inverse_vol` calibrates to $b = 10$ ($p = 0.187$) and the remaining three to $b = 1$
+  ($p = 0.344$–$0.786$). The calibrated blocks corroborate the primary $b = 9$ conclusion.
+- **Model Confidence Set on out-of-sample squared excess returns** (`mcs.csv`, Hansen–Lunde–Nason
+  max statistic, stationary bootstrap, size 0.10, block 9, 1,000 replications): on both `ind10`
+  and `ff25`, **`gmv_lw` is the sole model retained in the MCS** (`ind10` mean squared excess
+  return $0.00130$ vs $0.00137$–$0.00194$, all other $p \le 0.003$; `ff25` $0.00143$ vs
+  $0.00163$–$0.00280$, all other $p = 0.000$). Shrinkage minimum-variance clearly reduces
+  out-of-sample variance, even though its Sharpe-ratio gain over 1/N does not survive
+  Romano–Wolf multiplicity control.
 
 ## 6. Limitations
 
@@ -286,20 +372,19 @@ Calibrated block size (LW Algorithm 3.1) and the model confidence set were not r
   uv run sharpecheck mc report --config configs/mc_full.toml
   ```
 
-- **Fixed bootstrap block size** ($\text{round}(T^{1/3})$) in the Monte Carlo. A larger or
-  calibrated block might improve `boot_ts` under GARCH and regime switching; this was not
-  tested.
-- **HAC bandwidth.** Only the Andrews (1991) AR(1) plug-in rule was tested. Its failure under
-  GARCH and regime switching may not carry over to other rules (e.g., Newey–West 1994 or
-  fixed-$b$ asymptotics).
+- **Fixed bootstrap block size and HAC bandwidth in the main grid.** The main `mc-quick` grid
+  uses $\text{round}(T^{1/3})$ for `boot_ts` and Andrews (1991) for HAC. The sensitivity study
+  in section 2 (`results/sensitivity/`) shows that larger bandwidths / matched block-SE
+  bootstrap rescue `regime` at $T \ge 1{,}000$, while `garch-t7` still under-covers (91.1% at
+  $b = 100, T = 2{,}520$). Fixed-$b$ asymptotics (Kiefer–Vogelsang) were not tested.
 - **DGP choices drive the headline.** The GARCH ($\alpha + \beta = 0.98$) and regime
   ($p_{11} = 0.98, p_{22} = 0.90$) parameters are persistent but typical of daily equity
   returns; milder persistence would produce milder shortfalls.
 - **Truth is the population SR.** The small-sample upward bias of $\widehat{\text{SR}}$ counts
   against coverage, as intended. For `crash` at SR = 0.3, it reaches 0.060 at $T = 60$ and
   0.014 at $T = 250$ (`sr_variance.csv`).
-- **Portfolio study.** Results are tied to data vintage `202608`, which the Ken French library
-  revises. The out-of-sample monthly return panel (10 series $\times$ 638 months) is not
+- **Portfolio study.** Results are tied to data vintage `202610`, which the Ken French library
+  revises. The out-of-sample monthly return panel (10 series $\times$ 640 months) is not
   committed because the library's files carry a Fama and French copyright notice with no
   redistribution terms, so the portfolio p-values cannot be regenerated from this repository
   after a library revision (DESIGN section 13, item 16). There are no transaction costs,

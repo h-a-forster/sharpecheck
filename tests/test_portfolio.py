@@ -200,7 +200,9 @@ def _kf_zip(
 
 
 @pytest.mark.parametrize(
-    "line", ["block = 12", "calibrate_block = true"], ids=["fixed-block", "calibration"]
+    "line",
+    ["block = 12", 'calibrate_block = "yes"', 'mcs = "yes"'],
+    ids=["fixed-block", "bad-calibration", "bad-mcs"],
 )
 def test_study_rejects_inference_options_it_does_not_apply(tmp_path: Path, line: str) -> None:
     from sharpecheck.portfolio import study
@@ -267,7 +269,12 @@ primary_period = "full"
 n_boot = 99
 block = "cube-root"
 block_sensitivity = [1, 3]
-calibrate_block = false
+calibrate_block = true
+calibrate_pseudo = 10
+calibrate_boot = 29
+mcs = true
+mcs_size = 0.10
+mcs_reps = 100
 alpha = 0.05
 [run]
 workers = 1
@@ -284,8 +291,16 @@ out_dir = "{(tmp_path / "run").as_posix()}"
     assert (rules["sr_ci_lower"] < rules["sr_monthly"]).all()
     sens = pd.read_csv(out / "block_sensitivity.csv")
     assert set(sens["block"]) == {1, 3}
+    cal = pd.read_csv(out / "calibrated_blocks.csv")
+    assert len(cal) == 3 * 2 and set(cal["calibrated_block"]) <= {1, 3}
+    assert cal["p_lw_boot_calibrated"].between(0, 1).all()
+    mcs = pd.read_csv(out / "mcs.csv")
+    assert len(mcs) == 4 * 2 and mcs["mcs_pvalue"].between(0, 1).all()
+    assert mcs.groupby("dataset")["included"].sum().ge(1).all()
     summary = json.loads((out / "summary.json").read_text())
     assert summary["data"]["ind10"]["vintage"] == "202608"
+    assert len(summary["calibrated_blocks"]) == 6
+    assert set(summary["mcs_included"]) == {"ind10", "ff25"}
     # A package version bump must not block resuming or reporting a finished run.
     import sharpecheck
 

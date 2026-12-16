@@ -733,8 +733,8 @@ quantity, the code docstring says the same.
 10. **LW 2008 DGPs.** The VAR cases start from a Gaussian draw of the stationary law (for
     t6-VAR too; the start's influence is negligible at T = 120 with phi = 0.2). The
     agreement tolerance is `3 sqrt(p (1 - p) (1/n + 1/5000))` with `p` the pooled rate,
-    which equals the section 6.3.2 formula when `n = 5000`. Only the 5% column of LW
-    Table 1 is transcribed, so only 5% rows carry the comparison.
+    which equals the section 6.3.2 formula when `n = 5000`. All three nominal columns (1%,
+    5%, 10%) of LW Table 1 are transcribed from the JEF (2008) PDF (`LW_TABLE1`).
 11. **Quick profile after the pilot.** The pilot projected 117 CPU-minutes (39 wall
     minutes on 3 workers), above the 35-minute budget, so `coverage.boot_reps` was lowered
     from 1000 to 500 (the floor) and `dsr.reps` from 2000 to 1000
@@ -785,3 +785,13 @@ quantity, the code docstring says the same.
     `bootstrap.calibrate_block` rejects constant columns and caps VAR(1) singular values at
     0.97; `multiple.romano_wolf` rejects empty bootstrap matrices; `sharpecheck sr --level`
     passes `1 - level` to MinTRL.
+19. **HAC bandwidth sensitivity, LW Table 1 1%/10%, and portfolio Alg 3.1 + MCS (2026-12-16).**
+    Added `hac.newey_west_bandwidth` (Newey and West 1994 Table II, standardized columns) and
+    `bandwidth`/`kernel` passthrough on `single.hac_se`/`sharpe_ci`. Added
+    `scripts/garch_regime_sensitivity.py` (`results/sensitivity/`): at SR = 0.3, T = 2,520,
+    larger bandwidths ($S_T = T^{1/2}$) and matched block-SE bootstrap rescue `regime`
+    (94.2%–94.4%), while `garch-t7` improves to 89.4%–91.1% but still under-covers at
+    $S_T = b = 100$. Transcribed LW (2008) Table 1 1% and 10% columns from the JEF PDF
+    (`report.LW_TABLE1`, `scripts/reference_values.py`; 100/108 entries agree on `mc-quick`).
+    Implemented secondary LW Algorithm 3.1 calibration (`calibrated_blocks.csv`) and MCS on
+    squared excess returns (`mcs.csv`) in `portfolio.study`, run on vintage `202610`.

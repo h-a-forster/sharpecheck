@@ -172,18 +172,38 @@ def main() -> None:
     print("\n== GARCH(1,1)-t unconditional kurtosis (Monte Carlo DGP) ==")
     print(f"derived alpha=.05 beta=.93 nu=7: kurtosis = {garch_t_kurtosis(0.05, 0.93, 7):.6f}")
 
-    print("\n== Ledoit and Wolf (2008) Table 1, alpha = 5%, T = 120, 5000 reps (paper) ==")
-    table1 = {
-        "Normal-IID": (5.0, 5.3, 5.4, 4.9, 4.8),
-        "t6-IID": (10.7, 6.7, 6.9, 5.2, 5.0),
-        "Normal-GARCH": (7.2, 7.1, 7.2, 6.0, 5.5),
-        "t6-GARCH": (7.4, 7.7, 7.5, 6.9, 5.7),
-        "Normal-VAR": (9.5, 6.9, 6.1, 8.5, 5.0),
-        "t6-VAR": (14.5, 7.9, 7.3, 7.3, 5.1),
+    print("\n== Ledoit and Wolf (2008) Table 1, alpha = 1%, 5%, 10%, T = 120, 5000 reps (paper) ==")
+    table1_all = {
+        "1%": {
+            "Normal-IID": (1.2, 1.2, 1.2, 1.1, 1.0),
+            "t6-IID": (3.5, 1.9, 2.1, 1.4, 1.3),
+            "Normal-GARCH": (1.7, 1.8, 1.8, 1.5, 1.1),
+            "t6-GARCH": (1.8, 2.0, 2.0, 1.6, 1.2),
+            "Normal-VAR": (2.5, 2.2, 1.8, 2.7, 1.2),
+            "t6-VAR": (6.4, 2.6, 2.2, 1.8, 1.1),
+        },
+        "5%": {
+            "Normal-IID": (5.0, 5.3, 5.4, 4.9, 4.8),
+            "t6-IID": (10.7, 6.7, 6.9, 5.2, 5.0),
+            "Normal-GARCH": (7.2, 7.1, 7.2, 6.0, 5.5),
+            "t6-GARCH": (7.4, 7.7, 7.5, 6.9, 5.7),
+            "Normal-VAR": (9.5, 6.9, 6.1, 8.5, 5.0),
+            "t6-VAR": (14.5, 7.9, 7.3, 7.3, 5.1),
+        },
+        "10%": {
+            "Normal-IID": (10.3, 10.3, 10.7, 10.1, 9.6),
+            "t6-IID": (17.9, 12.4, 12.5, 10.3, 9.9),
+            "Normal-GARCH": (12.8, 12.5, 12.3, 12.4, 10.5),
+            "t6-GARCH": (13.7, 13.3, 13.1, 13.1, 11.1),
+            "Normal-VAR": (15.6, 12.4, 10.8, 15.6, 9.7),
+            "t6-VAR": (22.5, 13.3, 12.0, 13.3, 9.8),
+        },
     }
-    print("paper  DGP           JKM  HAC  HACPW BootIID BootTS")
-    for k, row in table1.items():
-        print(f"paper  {k:13s} " + " ".join(f"{x:5.1f}" for x in row))
+    for lvl, tbl in table1_all.items():
+        print(f"paper  --- alpha = {lvl} ---")
+        print("paper  DGP           JKM  HAC  HACPW BootIID BootTS")
+        for k, row in tbl.items():
+            print(f"paper  {k:13s} " + " ".join(f"{x:5.1f}" for x in row))
 
 
 if __name__ == "__main__":
