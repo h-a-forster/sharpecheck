@@ -21,6 +21,7 @@ MODULES = [
     "sharpecheck.multiple",
     "sharpecheck.checkpoint",
     "sharpecheck.ledger",
+    "sharpecheck.pbo",
     "sharpecheck.data",
     "sharpecheck.portfolio.weights",
     "sharpecheck.portfolio.backtest",

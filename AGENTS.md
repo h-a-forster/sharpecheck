@@ -62,12 +62,12 @@ optimised portfolios" application on Ken French data.
 | `src/sharpecheck/compare.py` | JKM, LW HAC, LW bootstrap | done (M3) |
 | `src/sharpecheck/deflated.py` | expected max, DSR, implied N, pFDR/oFDR | done (M4) |
 | `src/sharpecheck/multiple.py` | Holm, BH, Romano-Wolf, MCS wrapper | done (M4) |
-| `src/sharpecheck/pbo.py` | CSCV probability of backtest overfitting (`docs/pbo.md`) | added after 0.1.0 |
+| `src/sharpecheck/pbo.py` | CSCV PBO, EVT oracle, convention audit (`docs/pbo.md`, `docs/pbo-audit.md`) | added after 0.1.0 |
 | `src/sharpecheck/ledger.py` | exact rational ledger, certified enclosures, convention audit (`docs/ledger.md`) | added after 0.1.0 |
 | `src/sharpecheck/montecarlo/` | DGPs, runner, report | M5, M6 |
 | `src/sharpecheck/data.py` | Ken French fetch, cache, parse | M7 |
 | `src/sharpecheck/portfolio/` | allocation rules, rolling backtest | M7 |
-| `src/sharpecheck/cli.py` | `sr`, `compare`, `mc`, `data`, `portfolio`, `ledger` | M5-M8+ |
+| `src/sharpecheck/cli.py` | `sr`, `compare`, `mc`, `data`, `portfolio`, `ledger`, `pbo` | M5-M8+ |
 | `configs/` | `mc_quick.toml`, `mc_full.toml`, `portfolio.toml` | - |
 | `scripts/reference_values.py` | independent recomputation of DESIGN 7.1 values | done |
 

@@ -21,6 +21,17 @@ from sharpecheck.ledger import (
     audit_conventions,
     evaluate_returns,
 )
+from sharpecheck.pbo import (
+    PBO_PROFILES,
+    CscvResult,
+    PboProfile,
+    StochasticDominance,
+    audit_pbo_panel,
+    cscv,
+    evt_pbo,
+    noise_pbo,
+    stochastic_dominance,
+)
 from sharpecheck.results import SharpeInterval, TestResult
 
 try:
@@ -29,16 +40,25 @@ except PackageNotFoundError:  # pragma: no cover - running from a source tree wi
     __version__ = "0.0.0"
 
 __all__ = [
+    "PBO_PROFILES",
     "ConventionAuditResult",
+    "CscvResult",
     "DrawdownResult",
     "Enclosure",
     "LedgerHistory",
+    "PboProfile",
     "PerformanceSummary",
     "PortfolioLedger",
     "SharpeInterval",
+    "StochasticDominance",
     "TestResult",
     "Trade",
     "__version__",
     "audit_conventions",
+    "audit_pbo_panel",
+    "cscv",
     "evaluate_returns",
+    "evt_pbo",
+    "noise_pbo",
+    "stochastic_dominance",
 ]
