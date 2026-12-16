@@ -1,0 +1,363 @@
+{
+  "external_packages_executed_live": false,
+  "external_audit_basis": "pinned-SHA source-text specification models (no unvetted installs)",
+  "profiles": {
+    "canonical": {
+      "source_repo": "h-a-forster/sharpecheck",
+      "pinned_sha": "local",
+      "source_file": "src/sharpecheck/pbo.py",
+      "execution_mode": "reference",
+      "rule": "lt",
+      "rank_method": "average",
+      "omega_denom": "n_plus_1",
+      "block_policy": "strict",
+      "degradation_mode": "oos_on_is",
+      "ddof": 0,
+      "integrate_sd2": true,
+      "nan_policy": "raise",
+      "zero_var_policy": "raise"
+    },
+    "pypbo": {
+      "source_repo": "esvhd/pypbo",
+      "pinned_sha": "4d723f0",
+      "source_file": "pypbo/pbo.py",
+      "execution_mode": "spec_model",
+      "rule": "le",
+      "rank_method": "average",
+      "omega_denom": "n_plus_1",
+      "block_policy": "drop_leading",
+      "degradation_mode": "oos_on_is",
+      "ddof": 1,
+      "integrate_sd2": false,
+      "nan_policy": "rank_best_oos",
+      "zero_var_policy": "raise"
+    },
+    "fynance": {
+      "source_repo": "ArthurBernard/Fynance",
+      "pinned_sha": "1ae9d03",
+      "source_file": "fynance/research/overfit.py",
+      "execution_mode": "spec_model",
+      "rule": "le",
+      "rank_method": "average",
+      "omega_denom": "n_plus_1",
+      "block_policy": "uneven",
+      "degradation_mode": "oos_on_is",
+      "ddof": 1,
+      "integrate_sd2": true,
+      "nan_policy": "nan_wins_is_best_oos",
+      "zero_var_policy": "clamp_1e6"
+    },
+    "sharpebench": {
+      "source_repo": "general-liquidity/sharpebench",
+      "pinned_sha": "7b199c5",
+      "source_file": "crates/sharpebench-edge/src/pbo.rs",
+      "execution_mode": "spec_model",
+      "rule": "le",
+      "rank_method": "min",
+      "omega_denom": "n_plus_1",
+      "block_policy": "uneven",
+      "degradation_mode": "oos_on_is",
+      "ddof": 1,
+      "integrate_sd2": true,
+      "nan_policy": "raise",
+      "zero_var_policy": "zero_sr"
+    },
+    "r_pbo": {
+      "source_repo": "cran/pbo",
+      "pinned_sha": "64b3545",
+      "source_file": "R/pbo.R",
+      "execution_mode": "spec_model",
+      "rule": "le",
+      "rank_method": "average",
+      "omega_denom": "n",
+      "block_policy": "r_overlap",
+      "degradation_mode": "is_on_oos_swapped",
+      "ddof": 0,
+      "integrate_sd2": false,
+      "nan_policy": "skip_is_best_oos",
+      "zero_var_policy": "raise"
+    },
+    "def22": {
+      "source_repo": "Bailey et al. (2017) Def. 2.2",
+      "pinned_sha": "paper-p10",
+      "source_file": "Def. 2.2 (p. 10)",
+      "execution_mode": "spec_model",
+      "rule": "def22",
+      "rank_method": "average",
+      "omega_denom": "n_plus_1",
+      "block_policy": "strict",
+      "degradation_mode": "oos_on_is",
+      "ddof": 0,
+      "integrate_sd2": true,
+      "nan_policy": "raise",
+      "zero_var_policy": "raise"
+    }
+  },
+  "figure6": {
+    "reps": 1000,
+    "n_blocks": 10,
+    "seed": 12345,
+    "n_rows": 48,
+    "sr0_min_mean_cscv": 1.0,
+    "max_abs_evt_vs_paper_evt_sr_pos": 0.00352909343455865,
+    "mae_our_cscv_vs_evt_sr_pos": 0.0039380862063448235,
+    "max_abs_our_cscv_vs_evt_sr_pos": 0.02203828873859004,
+    "mae_our_mc_vs_evt_sr_pos": 0.006237626195494896,
+    "max_abs_prob_loss_vs_pbo": 0.016484126984127045,
+    "mean_our_cscv_minus_paper_cscv_sr_pos": -0.0301252204585538,
+    "largest_paper_cscv_excess": {
+      "sr": 2,
+      "t": 1000,
+      "n": 500,
+      "our_mean_cscv": 0.20908333333333332,
+      "paper_mean_cscv": 0.301,
+      "paper_prob_evt": 0.204,
+      "paper_minus_ours": 0.09191666666666667,
+      "z_score": -50.52773396451185
+    }
+  },
+  "differential_scenarios": [
+    {
+      "scenario": "even_n_noise",
+      "n_blocks": 16,
+      "n_rows": 1008,
+      "n_cols": 10,
+      "statuses": {
+        "canonical": "ok",
+        "pypbo": "ok",
+        "fynance": "ok",
+        "sharpebench": "ok",
+        "r_pbo": "ok",
+        "def22": "ok"
+      },
+      "pbos": {
+        "canonical": 0.6209013209013209,
+        "pypbo": 0.6209013209013209,
+        "fynance": 0.6209013209013209,
+        "sharpebench": 0.6209013209013209,
+        "r_pbo": 0.6209013209013209,
+        "def22": 0.5345765345765345
+      }
+    },
+    {
+      "scenario": "odd_n_median_rank",
+      "n_blocks": 2,
+      "n_rows": 4,
+      "n_cols": 5,
+      "statuses": {
+        "canonical": "ok",
+        "pypbo": "ok",
+        "fynance": "ok",
+        "sharpebench": "ok",
+        "r_pbo": "ok",
+        "def22": "ok"
+      },
+      "pbos": {
+        "canonical": 0.0,
+        "pypbo": 1.0,
+        "fynance": 1.0,
+        "sharpebench": 1.0,
+        "r_pbo": 0.0,
+        "def22": 0.0
+      }
+    },
+    {
+      "scenario": "oos_all_tied",
+      "n_blocks": 2,
+      "n_rows": 4,
+      "n_cols": 4,
+      "statuses": {
+        "canonical": "ok",
+        "pypbo": "ok",
+        "fynance": "ok",
+        "sharpebench": "ok",
+        "r_pbo": "ok",
+        "def22": "ok"
+      },
+      "pbos": {
+        "canonical": 0.5,
+        "pypbo": 1.0,
+        "fynance": 1.0,
+        "sharpebench": 1.0,
+        "r_pbo": 0.5,
+        "def22": 0.5
+      }
+    },
+    {
+      "scenario": "non_divisible_t_mod_s",
+      "n_blocks": 16,
+      "n_rows": 1000,
+      "n_cols": 10,
+      "statuses": {
+        "canonical": "error",
+        "pypbo": "ok",
+        "fynance": "ok",
+        "sharpebench": "ok",
+        "r_pbo": "ok",
+        "def22": "error"
+      },
+      "pbos": {
+        "canonical": null,
+        "pypbo": 0.4347319347319347,
+        "fynance": 0.44522144522144524,
+        "sharpebench": 0.44522144522144524,
+        "r_pbo": 0.4688422688422688,
+        "def22": null
+      }
+    },
+    {
+      "scenario": "nan_column",
+      "n_blocks": 10,
+      "n_rows": 100,
+      "n_cols": 5,
+      "statuses": {
+        "canonical": "error",
+        "pypbo": "ok",
+        "fynance": "ok",
+        "sharpebench": "error",
+        "r_pbo": "ok",
+        "def22": "error"
+      },
+      "pbos": {
+        "canonical": null,
+        "pypbo": 0.0,
+        "fynance": 0.0,
+        "sharpebench": null,
+        "r_pbo": 0.6904761904761905,
+        "def22": null
+      }
+    },
+    {
+      "scenario": "constant_positive_col",
+      "n_blocks": 10,
+      "n_rows": 100,
+      "n_cols": 5,
+      "statuses": {
+        "canonical": "error",
+        "pypbo": "error",
+        "fynance": "ok",
+        "sharpebench": "ok",
+        "r_pbo": "error",
+        "def22": "error"
+      },
+      "pbos": {
+        "canonical": null,
+        "pypbo": null,
+        "fynance": 0.0,
+        "sharpebench": 0.9285714285714286,
+        "r_pbo": null,
+        "def22": null
+      }
+    },
+    {
+      "scenario": "paper_sr0_degradation",
+      "n_blocks": 10,
+      "n_rows": 1000,
+      "n_cols": 50,
+      "statuses": {
+        "canonical": "ok",
+        "pypbo": "ok",
+        "fynance": "ok",
+        "sharpebench": "ok",
+        "r_pbo": "ok",
+        "def22": "ok"
+      },
+      "pbos": {
+        "canonical": 1.0,
+        "pypbo": 1.0,
+        "fynance": 1.0,
+        "sharpebench": 1.0,
+        "r_pbo": 1.0,
+        "def22": 1.0
+      }
+    },
+    {
+      "scenario": "ken_french_ff25_full",
+      "n_blocks": 16,
+      "n_rows": 1204,
+      "n_cols": 25,
+      "statuses": {
+        "canonical": "error",
+        "pypbo": "ok",
+        "fynance": "ok",
+        "sharpebench": "ok",
+        "r_pbo": "ok",
+        "def22": "error"
+      },
+      "pbos": {
+        "canonical": null,
+        "pypbo": 0.6066822066822067,
+        "fynance": 0.5748251748251748,
+        "sharpebench": 0.5748251748251748,
+        "r_pbo": 0.5003108003108003,
+        "def22": null
+      }
+    },
+    {
+      "scenario": "ken_french_ff25_trimmed",
+      "n_blocks": 16,
+      "n_rows": 1200,
+      "n_cols": 25,
+      "statuses": {
+        "canonical": "ok",
+        "pypbo": "ok",
+        "fynance": "ok",
+        "sharpebench": "ok",
+        "r_pbo": "ok",
+        "def22": "ok"
+      },
+      "pbos": {
+        "canonical": 0.5442890442890443,
+        "pypbo": 0.6066822066822067,
+        "fynance": 0.6066822066822067,
+        "sharpebench": 0.6066822066822067,
+        "r_pbo": 0.5442890442890443,
+        "def22": 0.5442890442890443
+      }
+    },
+    {
+      "scenario": "ken_french_ind10_full",
+      "n_blocks": 16,
+      "n_rows": 1204,
+      "n_cols": 10,
+      "statuses": {
+        "canonical": "error",
+        "pypbo": "ok",
+        "fynance": "ok",
+        "sharpebench": "ok",
+        "r_pbo": "ok",
+        "def22": "error"
+      },
+      "pbos": {
+        "canonical": null,
+        "pypbo": 0.37894327894327895,
+        "fynance": 0.34949494949494947,
+        "sharpebench": 0.34949494949494947,
+        "r_pbo": 0.43006993006993005,
+        "def22": null
+      }
+    },
+    {
+      "scenario": "ken_french_ind10_trimmed",
+      "n_blocks": 16,
+      "n_rows": 1200,
+      "n_cols": 10,
+      "statuses": {
+        "canonical": "ok",
+        "pypbo": "ok",
+        "fynance": "ok",
+        "sharpebench": "ok",
+        "r_pbo": "ok",
+        "def22": "ok"
+      },
+      "pbos": {
+        "canonical": 0.37894327894327895,
+        "pypbo": 0.37894327894327895,
+        "fynance": 0.37894327894327895,
+        "sharpebench": 0.37894327894327895,
+        "r_pbo": 0.37894327894327895,
+        "def22": 0.3140637140637141
+      }
+    }
+  ]
+}

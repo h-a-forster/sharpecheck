@@ -1,4 +1,4 @@
-"""Command-line interface: ``sharpecheck sr | compare | mc | data | portfolio | ledger``."""
+"""Command-line interface: ``sharpecheck sr | compare | mc | data | portfolio | ledger | pbo``."""
 
 from __future__ import annotations
 
@@ -139,6 +139,93 @@ def build_parser() -> argparse.ArgumentParser:
     p_la.add_argument("--out", type=Path, default=None, help="directory for derived CSV/JSON")
     p_la.add_argument("--figure", type=Path, default=None, help="path for 300 DPI PNG figure")
     p_la.add_argument("--json", action="store_true", help="print JSON instead of a table")
+
+    p_pbo = sub.add_parser(
+        "pbo", help="CSCV probability of backtest overfitting, EVT oracle, and convention audit"
+    )
+    pbo_sub = p_pbo.add_subparsers(dest="action", required=True)
+
+    p_pr = pbo_sub.add_parser("run", help="run CSCV PBO on a multi-column return panel CSV")
+    p_pr.add_argument("csv", type=Path, help="CSV file with a header row (one column per strategy)")
+    p_pr.add_argument(
+        "--columns",
+        default=None,
+        help="comma-separated strategy column names (default: all numeric columns)",
+    )
+    p_pr.add_argument("--blocks", type=int, default=16, help="even number of CSCV blocks S")
+    p_pr.add_argument("--rule", choices=("lt", "le", "def22"), default="lt")
+    p_pr.add_argument("--rank-method", choices=("average", "min"), default="average")
+    p_pr.add_argument("--omega-denom", choices=("n_plus_1", "n"), default="n_plus_1")
+    p_pr.add_argument(
+        "--block-policy",
+        choices=("strict", "drop_leading", "uneven", "r_overlap"),
+        default="strict",
+    )
+    p_pr.add_argument(
+        "--degradation-mode",
+        choices=("oos_on_is", "is_on_oos_swapped"),
+        default="oos_on_is",
+    )
+    p_pr.add_argument("--ddof", type=int, choices=(0, 1), default=0)
+    p_pr.add_argument("--loss-threshold", type=float, default=0.0)
+    p_pr.add_argument("--percent", action="store_true", help="values are in percent")
+    p_pr.add_argument("--json", action="store_true", help="print JSON instead of a table")
+
+    p_pa = pbo_sub.add_parser(
+        "audit",
+        help="differential PBO convention audit across pinned-SHA implementation profiles",
+    )
+    p_pa.add_argument("csv", type=Path, nargs="?", help="optional CSV panel to audit")
+    p_pa.add_argument("--columns", default=None, help="comma-separated columns for CSV")
+    p_pa.add_argument("--blocks", type=int, default=16, help="even number of CSCV blocks S")
+    p_pa.add_argument("--percent", action="store_true", help="CSV values are in percent")
+    p_pa.add_argument(
+        "--synthetic",
+        action="store_true",
+        help="run the 7 targeted divergence-catching synthetic scenarios",
+    )
+    p_pa.add_argument(
+        "--ken-french",
+        action="store_true",
+        help="audit cached Ken French panels in --data-dir",
+    )
+    p_pa.add_argument("--data-dir", type=Path, default=Path("data"))
+    p_pa.add_argument("--datasets", default="ff25,ind10")
+    p_pa.add_argument(
+        "--section",
+        choices=("value-weighted", "equal-weighted"),
+        default="value-weighted",
+    )
+    p_pa.add_argument("--seed", type=int, default=12345)
+    p_pa.add_argument("--out", type=Path, default=None, help="directory for derived CSV/JSON")
+    p_pa.add_argument("--json", action="store_true", help="print JSON instead of a table")
+
+    p_ps = pbo_sub.add_parser(
+        "study",
+        help="reproduce Bailey et al. Figure 6 (CSCV vs Prob_MC vs Prob_EVT) and audit report",
+    )
+    p_ps.add_argument("--reps", type=int, default=200, help="panels per Figure 6 cell")
+    p_ps.add_argument("--blocks", type=int, default=10, help="even number of CSCV blocks S")
+    p_ps.add_argument("--seed", type=int, default=12345)
+    p_ps.add_argument("--workers", type=_workers, default=MAX_WORKERS)
+    p_ps.add_argument(
+        "--run-dir", type=Path, default=None, help="optional UnitStore checkpoint dir"
+    )
+    p_ps.add_argument("--force-new", action="store_true")
+    p_ps.add_argument(
+        "--with-differential",
+        action="store_true",
+        help="also write the 7-scenario differential audit into --out",
+    )
+    p_ps.add_argument(
+        "--ken-french",
+        action="store_true",
+        help="also include cached Ken French ff25/ind10 panels in differential audit",
+    )
+    p_ps.add_argument("--data-dir", type=Path, default=Path("data"))
+    p_ps.add_argument("--out", type=Path, default=None, help="directory for derived CSV/JSON")
+    p_ps.add_argument("--figure", type=Path, default=None, help="path for 300 DPI PNG figure")
+    p_ps.add_argument("--json", action="store_true", help="print JSON instead of a table")
     return parser
 
 
@@ -456,6 +543,172 @@ def _cmd_ledger(args: argparse.Namespace) -> int:
     return 0
 
 
+def _read_panel(path: Path, columns: str | None, *, percent: bool) -> tuple[list[str], Any]:
+    """Read a multi-column numeric return panel from CSV."""
+    import pandas as pd
+
+    df = pd.read_csv(path)
+    if columns is not None:
+        cols = [c.strip() for c in columns.split(",") if c.strip()]
+        for col in cols:
+            if col not in df.columns:
+                raise SystemExit(f"column {col!r} not found; available: {list(df.columns)}")
+        sub = df[cols].apply(pd.to_numeric, errors="raise")
+    else:
+        sub = df.select_dtypes(include="number")
+        cols = [str(c) for c in sub.columns]
+    if len(cols) < 2:
+        raise SystemExit(f"PBO requires at least 2 numeric strategy columns; found {cols}")
+    arr = sub.to_numpy(dtype=float)
+    if percent:
+        arr = arr / 100.0
+    return cols, arr
+
+
+def _cmd_pbo(args: argparse.Namespace) -> int:
+    from sharpecheck.pbo import (
+        DifferentialScenarioResult,
+        audit_ken_french_pbo,
+        audit_pbo_panel,
+        cscv,
+        plot_pbo_audit,
+        run_differential_audit,
+        run_figure6_study,
+        write_pbo_audit,
+    )
+
+    if args.action == "run":
+        cols, arr = _read_panel(args.csv, args.columns, percent=args.percent)
+        res = cscv(
+            arr,
+            n_blocks=args.blocks,
+            rule=args.rule,
+            ddof=args.ddof,
+            loss_threshold=args.loss_threshold,
+            rank_method=args.rank_method,
+            omega_denom=args.omega_denom,
+            block_policy=args.block_policy,
+            degradation_mode=args.degradation_mode,
+        )
+        summary = {"columns": cols, **res.summary_dict()}
+        if args.json:
+            _print_json(summary)
+            return 0
+        print(
+            f"CSCV PBO ({len(cols)} strategies, T={res.n_rows_input}, used={res.n_rows_used}, "
+            f"S={args.blocks}, C={res.n_combinations}):"
+        )
+        print(f"  PBO ({res.rule}, {res.rank_method}, {res.omega_denom}) : {res.pbo:.4f}")
+        print(f"  Prob(OOS SR < {res.loss_threshold:g})              : {res.prob_loss:.4f}")
+        print(
+            f"  Degradation ({res.degradation_mode}) : slope {res.degradation_slope:+.4f}, "
+            f"intercept {res.degradation_intercept:+.4f}"
+        )
+        print(
+            f"  Stochastic dominance       : SD1={summary['first_order_dominance']}, "
+            f"SD2={summary['second_order_dominance']} (min SD2={summary['sd2_min']:+.4g})"
+        )
+        return 0
+
+    if args.action == "audit":
+        scenarios: list[DifferentialScenarioResult] = []
+        if args.csv is not None:
+            cols, arr = _read_panel(args.csv, args.columns, percent=args.percent)
+            scenarios.append(
+                DifferentialScenarioResult(
+                    scenario=args.csv.stem,
+                    description=f"CSV panel {args.csv.name} ({len(cols)} columns)",
+                    n_blocks=args.blocks,
+                    n_rows=int(arr.shape[0]),
+                    n_cols=int(arr.shape[1]),
+                    profiles=audit_pbo_panel(arr, n_blocks=args.blocks),
+                )
+            )
+        if args.synthetic or (args.csv is None and not args.ken_french):
+            scenarios.extend(run_differential_audit(seed=args.seed))
+        if args.ken_french:
+            ds_list = tuple(d.strip() for d in args.datasets.split(",") if d.strip())
+            scenarios.extend(
+                audit_ken_french_pbo(
+                    args.data_dir,
+                    datasets=ds_list,
+                    section=args.section,
+                    n_blocks=args.blocks,
+                )
+            )
+        if args.out is not None:
+            write_pbo_audit(args.out, differential=scenarios)
+        payload = [
+            {
+                "scenario": sc.scenario,
+                "description": sc.description,
+                "n_blocks": sc.n_blocks,
+                "n_rows": sc.n_rows,
+                "n_cols": sc.n_cols,
+                "profiles": {k: v.to_dict() for k, v in sc.profiles.items()},
+            }
+            for sc in scenarios
+        ]
+        if args.json:
+            _print_json(payload)
+            return 0
+        for sc in scenarios:
+            print(f"\n{sc.scenario} (T={sc.n_rows}, N={sc.n_cols}, S={sc.n_blocks}):")
+            print(f"  {'profile':<12} {'status':<6} {'pbo':>7} {'used':>6} {'slope':>8} {'inf':>4}")
+            for name, r in sc.profiles.items():
+                pbo_s = f"{r.pbo:.4f}" if r.status == "ok" else "  ERR "
+                slp_s = (
+                    f"{r.degradation_slope:+8.3f}"
+                    if r.status == "ok" and r.degradation_slope == r.degradation_slope
+                    else "     nan"
+                )
+                print(
+                    f"  {name:<12} {r.status:<6} {pbo_s:>7} {r.n_rows_used:>6} "
+                    f"{slp_s} {str(r.has_infinite_logit):>4}"
+                )
+        return 0
+
+    # action == "study"
+    fig6 = run_figure6_study(
+        reps=args.reps,
+        n_blocks=args.blocks,
+        seed=args.seed,
+        workers=args.workers,
+        run_dir=args.run_dir,
+        force_new=args.force_new,
+    )
+    diff: list[DifferentialScenarioResult] | None = None
+    if args.with_differential or args.ken_french:
+        diff = []
+        if args.with_differential:
+            diff.extend(run_differential_audit(seed=args.seed))
+        if args.ken_french:
+            diff.extend(audit_ken_french_pbo(args.data_dir))
+    if args.out is not None:
+        write_pbo_audit(args.out, figure6=fig6, differential=diff)
+    if args.figure is not None:
+        plot_pbo_audit(fig6, args.figure, noise_seed=args.seed)
+    summary = fig6.summary_dict()
+    if args.json:
+        _print_json(summary)
+        return 0
+    print(
+        f"Figure 6 reproduction (S={fig6.n_blocks}, K={fig6.reps}, seed={fig6.seed}, "
+        f"{len(fig6.rows)} rows):"
+    )
+    print(f"  SR=0 min Mean_CSCV                : {summary['sr0_min_mean_cscv']:.4f}")
+    print(f"  max |EVT(N-1) - paper Prob_EVT|   : {summary['max_abs_evt_vs_paper_evt_sr_pos']:.4f}")
+    print(f"  MAE |our CSCV - EVT(N-1)| (SR>0)  : {summary['mae_our_cscv_vs_evt_sr_pos']:.4f}")
+    print(f"  max |Prob_Loss - PBO|             : {summary['max_abs_prob_loss_vs_pbo']:.4f}")
+    ex = summary["largest_paper_cscv_excess"]
+    print(
+        f"  largest paper Mean_CSCV excess    : ({ex['sr']},{ex['t']},{ex['n']}) "
+        f"paper {ex['paper_mean_cscv']:.3f} vs ours {ex['our_mean_cscv']:.3f} "
+        f"(+{ex['paper_minus_ours']:.3f}, z={ex['z_score']:+.1f})"
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -469,6 +722,7 @@ def main(argv: list[str] | None = None) -> int:
         "data": _cmd_data,
         "portfolio": _cmd_portfolio,
         "ledger": _cmd_ledger,
+        "pbo": _cmd_pbo,
     }
     return handlers[args.command](args)
 

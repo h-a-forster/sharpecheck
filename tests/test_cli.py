@@ -108,3 +108,33 @@ def test_compare_drops_rows_jointly(tmp_path: Path, capsys: pytest.CaptureFixtur
     want = json.loads(capsys.readouterr().out)
     assert [r["pvalue"] for r in got] == pytest.approx([r["pvalue"] for r in want])
     assert got[0]["nobs"] == 238
+
+
+def test_pbo_cli_run_and_audit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rng = np.random.default_rng(12)
+    df = pd.DataFrame({f"s{i}": 0.01 * rng.standard_normal(80) for i in range(5)})
+    p = tmp_path / "panel.csv"
+    df.to_csv(p, index=False)
+
+    assert main(["pbo", "run", str(p), "--blocks", "8", "--json"]) == 0
+    res_lt = json.loads(capsys.readouterr().out, parse_constant=_reject_constant)
+    assert res_lt["n_combinations"] == 70
+    assert res_lt["rule"] == "lt" and res_lt["n_rows_used"] == 80
+
+    assert main(["pbo", "run", str(p), "--blocks", "8", "--rule", "le"]) == 0
+    out_txt = capsys.readouterr().out
+    assert "CSCV PBO" in out_txt and "Stochastic dominance" in out_txt
+
+    out_dir = tmp_path / "audit_out"
+    assert main(["pbo", "audit", str(p), "--blocks", "8", "--out", str(out_dir), "--json"]) == 0
+    aud = json.loads(capsys.readouterr().out, parse_constant=_reject_constant)
+    assert len(aud) == 1 and set(aud[0]["profiles"]) == {
+        "canonical",
+        "pypbo",
+        "fynance",
+        "sharpebench",
+        "r_pbo",
+        "def22",
+    }
+    assert (out_dir / "differential_audit.csv").exists()
+    assert (out_dir / "summary.json").exists()

@@ -22,8 +22,12 @@ still contains the Monte Carlo/EVT accuracy study (Sec. 7, Figure 6, p. 33). Tes
 | Probability of loss | share of combinations with OOS SR of n* < 0 | p. 14 |
 | Stochastic dominance | `stochastic_dominance(res.sr_oos, res.sr_oos_all.ravel())`: first order compared exactly as counts; second order as SD2(x) = ∫_{−∞}^{x} (F_all − F_selected) dt ≥ 0 | p. 18; SD2 is an integral, not the CDF difference |
 
-Not implemented: the EVT formula (Nov 2014 Eq. 7.2; the tests carry it as an oracle, section
-3), other metrics.
+Also implemented: the EVT oracle (`evt_pbo`, Nov 2014 Eq. 7.2), the full 48-row Figure 6
+reproduction study (`run_figure6_study`), configurable convention flags on `cscv` and
+`stochastic_dominance`, and pinned-SHA differential specification profiles (`PBO_PROFILES`,
+`audit_pbo_panel`, `run_differential_audit`). See `docs/pbo-audit.md` and `results/pbo/` for
+the full 48-row Figure 6 verification and empirical Ken French audit. Not implemented:
+non-Sharpe CSCV objective metrics.
 
 ## 2. Exact results the tests rely on
 
