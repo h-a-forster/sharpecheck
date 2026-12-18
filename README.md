@@ -33,6 +33,19 @@ What the benchmark found in plain English:
   overfitting estimates by 6% to over 300%, while floating-point rounding drifts by less
   than a thousandth of a cent per million dollars.
 
+<details>
+<summary>Key terms (plain English)</summary>
+
+- **Sharpe ratio:** Average excess return divided by volatility — a standard measure of risk-adjusted return.
+- **Confidence interval & coverage:** A range around an estimated Sharpe ratio; a "95% interval" should contain the true value 95% of the time in repeated trials (actual hit rate = coverage).
+- **HAC (Heteroskedasticity & Autocorrelation Consistent) standard error:** An error-bar adjustment that accounts for return streaks and changing volatility rather than assuming independent coin-flip returns.
+- **Block bootstrap (`boot_ts`):** Resampling contiguous chunks of historical returns so real streaks and volatility clusters stay intact.
+- **Deflated Sharpe Ratio (DSR) / Romano–Wolf:** Multiple-testing corrections that raise the bar when you pick the best strategy out of many backtested candidates.
+- **PBO / CSCV (Probability of Backtest Overfitting):** Estimates how likely the top-ranked in-sample backtest is to perform below the median out-of-sample by splitting history into many symmetric train/test combinations.
+- **Model Confidence Set (MCS):** A statistical subset of strategies that cannot be eliminated as significantly worse than the best one.
+
+</details>
+
 **Status: 0.1.0, alpha.** Strictly typed (`mypy --strict`), verified against published
 numeric examples and exact oracles, and backed by full reproducible studies in
 [REPORT.md](REPORT.md), [docs/pbo-audit.md](docs/pbo-audit.md), and
