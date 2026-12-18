@@ -57,7 +57,7 @@ optimised portfolios" application on Ken French data.
 | `src/sharpecheck/checkpoint.py` | unit store, progress log, capped pool | done (M1) |
 | `src/sharpecheck/moments.py` | sample moments | done (M1) |
 | `src/sharpecheck/single.py` | single-SR intervals, PSR, MinTRL, power, annualize | done (M1, M3) |
-| `src/sharpecheck/hac.py` | kernels, Andrews bandwidth, prewhitening | done (M2) |
+| `src/sharpecheck/hac.py` | kernels, Andrews/Newey-West bandwidths, prewhitening | done (M2+) |
 | `src/sharpecheck/bootstrap.py` | circular block bootstrap, studentized stats, calibration | done (M3) |
 | `src/sharpecheck/compare.py` | JKM, LW HAC, LW bootstrap | done (M3) |
 | `src/sharpecheck/deflated.py` | expected max, DSR, implied N, pFDR/oFDR | done (M4) |
@@ -100,7 +100,7 @@ watch the progress log.
 
 ## Status and next steps
 
-Updated: 2026-12-16.
+Updated: 2026-12-18.
 
 Done:
 - Scaffold: package layout with typed stubs, CI, hygiene files, configs.
@@ -196,6 +196,14 @@ Done:
   `results/sensitivity/`), transcribed LW (2008) Table 1 1% and 10% columns (`report.LW_TABLE1`,
   100/108 agreement on `mc-quick`), and added secondary LW Algorithm 3.1 calibration and
   squared-return MCS to `portfolio.study` (`results/portfolio/`, vintage `202610`).
+- PBO/CSCV convention audit & EVT study (2026-12-16): added configurable convention flags,
+  Eq. 7.2 EVT oracle (`evt_pbo`), full 48-row Figure 6 reproduction (`K = 1,000`, `results/pbo/`),
+  pinned-SHA differential specification audit + Ken French `ff25`/`ind10` empirical audit,
+  CLI `sharpecheck pbo run|audit|study`, `docs/pbo-audit.md`, and `docs/figures/pbo_audit.png`.
+- Post-merge verification fixes (2026-12-18): fixed `scripts/garch_regime_sensitivity.py` to
+  report true post-prewhitening effective bandwidths via `hac._long_run_cov_with_bw`; hardened
+  `pbo.prob_mc_single_split`, `pbo._run_edge_spec_cscv`, and `Figure6StudyResult.summary_dict`
+  / `write_pbo_audit` / `plot_pbo_audit` on edge inputs; aligned `README.md` with `REPORT.md`.
 
 Open questions recorded for later milestones:
 - LW 2008 VAR DGPs: "mean 1, variance 1" read as the stationary law (DESIGN 6.3.2). The

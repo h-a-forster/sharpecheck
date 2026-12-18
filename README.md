@@ -3,18 +3,40 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-**Sharpe-ratio inference for Python, with every interval checked by Monte Carlo.**
+**Is that Sharpe ratio real, or just luck?**
 
-Published answers to *"is this Sharpe ratio real?"* live across papers, notebooks, and R
-packages, each valid under different return assumptions. `sharpecheck` puts them behind one
-strictly typed Python API—and measures how well each interval and test keeps its nominal
-coverage or size across six return processes, from $T = 60$ to $T = 2{,}520$.
+When you evaluate an investment or trading strategy, its Sharpe ratio (return per unit of
+risk) is only an estimate from a finite history. Real markets have crashes, streaks, and
+long bouts of high or low volatility, and searching across many strategy ideas makes pure
+luck look like skill. Textbook confidence intervals assume calm, independent bell-curve
+returns, so they routinely understate how uncertain a track record really is. `sharpecheck`
+brings the major statistical tests for single strategies, head-to-head comparisons, and
+multi-strategy searches into one Python library—and stress-tests every method across
+realistic simulated markets and a century of public U.S. stock data.
 
-**Status: 0.1.0, alpha.** All methods are implemented, type-checked (`mypy --strict`), and
-tested against published numeric examples and oracles. The Monte Carlo benchmark
-($R = 2{,}000$ replications per coverage cell across all seven methods, $R = 5{,}000$ for
-Ledoit–Wolf Table 1, $R = 2{,}000$ for DSR) and the 1/N portfolio study are published in
-[REPORT.md](REPORT.md). The API may still change.
+What the benchmark found in plain English:
+
+- **Standard error bars are often too narrow in real markets.** When returns have crashes,
+  serial correlation, or clustered volatility, textbook intervals miss the true Sharpe ratio
+  much more often than their nominal 95% label. Block-resampling intervals (`boot_ts`) are
+  the most reliable overall default, though long-lived volatility clusters remain tough for
+  every standard method.
+- **Searching many strategies without correction manufactures false winners.** Picking the
+  top backtest out of many tries lets pure noise pass ordinary significance tests almost
+  every time; multiple-testing adjustments (`dsr_test`, Romano–Wolf) and backtest-overfitting
+  checks (`sharpecheck.pbo`) separate signal from selection luck—and on 50+ years of U.S.
+  portfolios, no optimized rule beats simple equal weighting (1/N) once you adjust for
+  testing multiple rules.
+- **Unstated formula conventions distort results far more than floating-point rounding.**
+  Across 100 years of Ken French equity portfolios, silent implementation choices (block
+  trimming, tie ranking, drawdown or Sortino definitions) move reported metrics and
+  overfitting estimates by 6% to over 300%, while floating-point rounding drifts by less
+  than a thousandth of a cent per million dollars.
+
+**Status: 0.1.0, alpha.** Strictly typed (`mypy --strict`), verified against published
+numeric examples and exact oracles, and backed by full reproducible studies in
+[REPORT.md](REPORT.md), [docs/pbo-audit.md](docs/pbo-audit.md), and
+[docs/ledger.md](docs/ledger.md). The API may still change.
 
 ## Which interval should I trust?
 
@@ -52,31 +74,36 @@ Key takeaways and honest caveats:
 - **Skewed, crash-prone returns.** At SR = 0.3, `iid_normal` and `exact_nct` stay at 82–84%
   even at $T = 2{,}520$. `mertens`, `ar1`, and HAC recover at $T \ge 1{,}000$ (94–95%);
   `boot_ts` reaches 96%.
-- **Volatility clustering (GARCH) and regime switching.** When $\text{SR} > 0$, **no tested
+- **Volatility clustering (GARCH) and regime switching.** When $\text{SR} > 0$, **no default
   method reaches 95%**, even at $T = 2{,}520$ (81–84% under GARCH-$t_7$, 75–85% under regime
   switching). Persistent squared-return dependence roughly doubles the true estimator variance
   relative to the iid/AR(1) formulas (`sr_variance.csv`), and the Andrews AR(1) plug-in
-  bandwidth does not capture it. Treat every interval as too narrow under strongly persistent
-  volatility or regimes when SR is away from zero.
+  bandwidth does not capture it. In the sensitivity follow-up
+  ([garch_regime_sensitivity.png](results/sensitivity/garch_regime_sensitivity.png)), larger
+  bandwidths ($S_T = T^{1/2}$) or matched block-SE bootstrap rescue `regime` (94.2%–94.4%),
+  while `garch-t7` improves to 89.4%–91.1% but still under-covers even at $S_T = b = 100$.
 - **Difference tests & multiple testing.** In the Ledoit–Wolf (2008) Table 1 replication
   ([lw_table1_comparison.png](results/mc-quick/lw_table1_comparison.png)), 34 of 36 entries
-  agree within 3 SE (all 24 JKM, HAC, HACPW, and Boot-IID entries plus all six $b = 4$
-  Boot-TS entries). In the DSR experiment
+  agree within 3 SE at $\alpha = 5\%$ and **100 of 108 entries** agree across all three
+  published levels (1%, 5%, 10%: all 18/18 HAC, HACPW, Boot-IID, and $b = 4$ Boot-TS entries
+  agree). In the DSR experiment
   ([dsr_fwer.png](results/mc-quick/dsr_fwer.png)), DSR with the true $N$ is very conservative
   (0–3.2% FWER), undeflated PSR reaches 96–100% FWER at $N = 1{,}000$, and Holm over per-trial
   PSR(0) p-values exceeds 5% under fat tails ($t_5$, up to 9.9% at $N = 1{,}000$, $T = 250$).
-- **1/N portfolio study (Ken French data, 1973–2026).** No allocation rule's Sharpe ratio
-  differs from 1/N at 5% after Romano–Wolf adjustment across the eight pre-registered
-  comparisons (closest: Ledoit–Wolf minimum variance on 25 size/book-to-market portfolios,
-  adjusted $p = 0.072$, raw $p = 0.014$).
+- **1/N portfolio study (Ken French data, 1973–2026, vintage `202610`).** No allocation rule's
+  Sharpe ratio differs from 1/N at 5% after Romano–Wolf adjustment across the eight
+  pre-registered comparisons (closest: Ledoit–Wolf minimum variance on 25 size/book-to-market
+  portfolios, adjusted $p = 0.063$, raw $p = 0.012$; LW Algorithm 3.1 calibrates $b = 8$ next
+  to the pre-registered $b = 9$, while Hansen–Lunde–Nason MCS on squared excess returns retains
+  `gmv_lw` alone on both datasets).
 
 ## What is included
 
 | Area | Methods & utilities |
 |---|---|
-| One Sharpe ratio | `iid_normal` (Lo 2002), `exact_nct` (noncentral $t$), `mertens` (Mertens/Opdyke), `ar1` (LZL 2025), `hac` & `hac_pw` (QS kernel, Andrews bandwidth, optional Andrews–Monahan prewhitening), `boot_ts` (studentized circular block bootstrap); PSR (`variance_at="observed"` BLdP 2012 and `"null"` LZL 2025), MinTRL, critical SR, power, Lo (2002) annualization |
+| One Sharpe ratio | `iid_normal` (Lo 2002), `exact_nct` (noncentral $t$), `mertens` (Mertens/Opdyke), `ar1` (LZL 2025), `hac` & `hac_pw` (Bartlett/Parzen/QS kernels, Andrews 1991 or Newey–West 1994 bandwidth, optional Andrews–Monahan prewhitening), `boot_ts` (studentized circular block bootstrap); PSR (`variance_at="observed"` BLdP 2012 and `"null"` LZL 2025), MinTRL, critical SR, power, Lo (2002) annualization |
 | Two Sharpe ratios | Jobson–Korkie–Memmel (`jkm_test`), Ledoit–Wolf HAC (`lw_hac_test`), Ledoit–Wolf studentized block bootstrap (`lw_boot_test`), block-size calibration (LW Algorithm 3.1, `calibrate_block`) |
-| Many strategies | Deflated Sharpe ratio (`deflated_sharpe_ratio`, `dsr_test`) with Gumbel and exact equicorrelated expected maximum, implied trials, pFDR/oFDR, Holm, Benjamini–Hochberg, Romano–Wolf stepdown (`romano_wolf`), model confidence set (via `arch`), CSCV probability of backtest overfitting and empirical stochastic dominance (`sharpecheck.pbo`, [docs/pbo.md](docs/pbo.md)) |
+| Many strategies | Deflated Sharpe ratio (`deflated_sharpe_ratio`, `dsr_test`) with Gumbel and exact equicorrelated expected maximum, implied trials, pFDR/oFDR, Holm, Benjamini–Hochberg, Romano–Wolf stepdown (`romano_wolf`), model confidence set (via `arch`), CSCV probability of backtest overfitting, EVT oracle, empirical stochastic dominance, and convention audit (`sharpecheck.pbo`, [docs/pbo.md](docs/pbo.md), [docs/pbo-audit.md](docs/pbo-audit.md)) |
 | Exact ledger & audit | Exact `Fraction` portfolio accounting (`PortfolioLedger`, `Trade`) and return-series reference (`evaluate_returns`) with certified rational/`Decimal`/`float64` enclosures (`Enclosure`), plus exact convention-divergence audit across Sharpe, Sortino, drawdown, CAGR, annualization, and `float64` drift (`audit_conventions`, `audit_ken_french`, [docs/ledger.md](docs/ledger.md)) |
 | Validation | Checkpointed, resumable Monte Carlo runner with hashed per-unit seeds, coverage/size/variance tables, Wilson intervals, Holm flags, and publication figures (`coverage_heatmap.png`, `lw_table1_comparison.png`, `dsr_fwer.png`) |
 | Application | Rolling 1/N vs inverse-volatility, sample GMV, Ledoit–Wolf GMV, and HRP backtest on Kenneth R. French Data Library series with joint Romano–Wolf inference |
@@ -146,8 +173,9 @@ LW bootstrap 95% interval: [-0.2027, 0.0351] (block 6, 4999 resamples)
 ```
 
 Add `--json` for strict machine-readable JSON output (`NaN` serialized as `null`). Other
-subcommands: `sharpecheck ledger metrics|audit`, `sharpecheck mc run|pilot|report`,
-`sharpecheck data fetch`, and `sharpecheck portfolio run|report`.
+subcommands: `sharpecheck ledger metrics|audit`, `sharpecheck pbo run|audit|study`,
+`sharpecheck mc run|pilot|report`, `sharpecheck data fetch`, and
+`sharpecheck portfolio run|report`.
 
 ## Exact rational reference & convention audit
 

@@ -576,11 +576,21 @@ def prob_mc_single_split(returns: ArrayLike, *, ddof: Ddof = 0) -> bool:
     """
     _check_ddof(ddof)
     x = as_float_2d(returns, "returns", min_rows=4)
+    if x.shape[1] < 2:
+        raise ValueError(f"returns needs at least 2 columns (strategies), got {x.shape[1]}")
     half = x.shape[0] // 2
+    if half <= ddof:
+        raise ValueError(f"half length {half} must exceed ddof = {ddof}")
     xin = x[:half]
     xout = x[half : 2 * half]
-    sr_in = xin.mean(axis=0) / xin.std(axis=0, ddof=ddof)
-    sr_out = xout.mean(axis=0) / xout.std(axis=0, ddof=ddof)
+    mu_in = corrected_mean(xin, axis=0)
+    var_in = np.sum((xin - mu_in) ** 2, axis=0) / (half - ddof)
+    mu_out = corrected_mean(xout, axis=0)
+    var_out = np.sum((xout - mu_out) ** 2, axis=0) / (half - ddof)
+    if np.any(zero_variance(var_in, mu_in)) or np.any(zero_variance(var_out, mu_out)):
+        raise ValueError("a column has zero variance in a split half; its Sharpe is undefined")
+    sr_in = mu_in / np.sqrt(var_in)
+    sr_out = mu_out / np.sqrt(var_out)
     best = int(np.argmax(sr_in))
     return bool(sr_out[best] < float(np.median(sr_out)))
 
@@ -778,7 +788,21 @@ class Figure6StudyResult:
         cscv_vs_paper = [r.diff_cscv_vs_paper_cscv for r in sr_pos]
         mc_vs_evt = [abs(r.our_prob_mc - r.our_evt_n_minus_1) for r in sr_pos]
         loss_vs_pbo = [abs(r.our_mean_prob_loss - r.our_mean_cscv) for r in self.rows]
-        worst_paper = min(sr_pos, key=lambda r: r.diff_cscv_vs_paper_cscv)
+        worst_paper = min(sr_pos, key=lambda r: r.diff_cscv_vs_paper_cscv) if sr_pos else None
+        largest_excess: dict[str, Any] | None = (
+            {
+                "sr": worst_paper.sr,
+                "t": worst_paper.t,
+                "n": worst_paper.n,
+                "our_mean_cscv": worst_paper.our_mean_cscv,
+                "paper_mean_cscv": worst_paper.paper_mean_cscv,
+                "paper_prob_evt": worst_paper.paper_prob_evt,
+                "paper_minus_ours": worst_paper.paper_mean_cscv - worst_paper.our_mean_cscv,
+                "z_score": worst_paper.z_cscv_vs_paper_cscv,
+            }
+            if worst_paper is not None
+            else None
+        )
         return {
             "reps": self.reps,
             "n_blocks": self.n_blocks,
@@ -795,16 +819,7 @@ class Figure6StudyResult:
             "mean_our_cscv_minus_paper_cscv_sr_pos": (
                 float(np.mean(cscv_vs_paper)) if cscv_vs_paper else 0.0
             ),
-            "largest_paper_cscv_excess": {
-                "sr": worst_paper.sr,
-                "t": worst_paper.t,
-                "n": worst_paper.n,
-                "our_mean_cscv": worst_paper.our_mean_cscv,
-                "paper_mean_cscv": worst_paper.paper_mean_cscv,
-                "paper_prob_evt": worst_paper.paper_prob_evt,
-                "paper_minus_ours": worst_paper.paper_mean_cscv - worst_paper.our_mean_cscv,
-                "z_score": worst_paper.z_cscv_vs_paper_cscv,
-            },
+            "largest_paper_cscv_excess": largest_excess,
         }
 
 
@@ -1173,9 +1188,21 @@ def _run_edge_spec_cscv(
 ) -> CscvResult:
     """Direct-loop spec emulator for panels with NaN or zero-variance columns."""
     t, n = x.shape
-    mask, _, _, _ = _design(n_blocks)
+    if n < 2:
+        raise ValueError(f"returns needs at least 2 columns (strategies), got {n}")
+    if np.isinf(x).any():
+        raise ValueError("returns contains infinite values")
+    mask, _, _, (is_half, oos_half) = _design(n_blocks)
     blocks, n_rows_used = _split_blocks(x, n_blocks, profile.block_policy)
-    block_lengths = tuple(b.shape[0] for b in blocks)
+    lengths = np.array([b.shape[0] for b in blocks], dtype=np.float64)
+    block_lengths = tuple(int(v) for v in lengths)
+    if (
+        np.min(is_half[0] @ lengths) <= profile.ddof
+        or np.min(oos_half[0] @ lengths) <= profile.ddof
+    ):
+        raise ValueError(
+            f"CSCV half length must exceed ddof = {profile.ddof}; got block lengths {block_lengths}"
+        )
     c = mask.shape[0]
 
     sr_is_all = np.empty((c, n), dtype=np.float64)
@@ -1616,11 +1643,12 @@ def write_pbo_audit(
 
     if figure6 is not None:
         fig6_rows = [r.to_dict() for r in figure6.rows]
-        fig6_csv = out_dir / "figure6_reproduction.csv"
-        with fig6_csv.open("w", encoding="utf-8", newline="") as fh:
-            writer = csv.DictWriter(fh, fieldnames=list(fig6_rows[0].keys()))
-            writer.writeheader()
-            writer.writerows(fig6_rows)
+        if fig6_rows:
+            fig6_csv = out_dir / "figure6_reproduction.csv"
+            with fig6_csv.open("w", encoding="utf-8", newline="") as fh:
+                writer = csv.DictWriter(fh, fieldnames=list(fig6_rows[0].keys()))
+                writer.writeheader()
+                writer.writerows(fig6_rows)
         summary["figure6"] = figure6.summary_dict()
 
     if differential is not None:
@@ -1669,8 +1697,8 @@ def plot_pbo_audit(
     ``Mean_CSCV``, highlighting the +0.06 to +0.10 systematic upward gap in the paper's table.
     Panel B: Noise-law convention bias for odd/even ``N`` (``lambda < 0`` vs ``lambda <= 0`` vs
     Def. 2.2 ``r < N/2``) and raw iid noise (~0.5) vs full-sample re-centred noise (~1.0).
-    Panel C: Single-panel PBO distribution on pure noise (``N=100, S=16``) showing that finite-S
-    block correlation produces sd ~0.16, 36x larger than the paper's binomial ``1/(2 sqrt(C))``.
+    Panel C: Single-panel PBO distribution comparing raw iid noise (~0.5, wide finite-S spread)
+    against full-sample SR=0 re-centred noise (~1.0) across 120 panels (``T=400, N=20, S=10``).
     """
     try:
         import matplotlib
@@ -1737,15 +1765,16 @@ def plot_pbo_audit(
         zorder=5,
         label=f"Canonical CSCV (S={figure6.n_blocks}, K={figure6.reps})",
     )
-    worst = max(sr_pos, key=lambda r: r.paper_mean_cscv - r.our_mean_cscv)
-    ax_a.annotate(
-        f"({worst.sr},{worst.t},{worst.n}): +{worst.paper_mean_cscv - worst.our_mean_cscv:.3f}",
-        xy=(worst.our_evt_n_minus_1, worst.paper_mean_cscv),
-        xytext=(0.03, 0.56),
-        fontsize=7.7,
-        color=c_ink,
-        arrowprops={"arrowstyle": "->", "color": c_muted, "lw": 0.9},
-    )
+    if sr_pos:
+        worst = max(sr_pos, key=lambda r: r.paper_mean_cscv - r.our_mean_cscv)
+        ax_a.annotate(
+            f"({worst.sr},{worst.t},{worst.n}): +{worst.paper_mean_cscv - worst.our_mean_cscv:.3f}",
+            xy=(worst.our_evt_n_minus_1, worst.paper_mean_cscv),
+            xytext=(0.03, 0.56),
+            fontsize=7.7,
+            color=c_ink,
+            arrowprops={"arrowstyle": "->", "color": c_muted, "lw": 0.9},
+        )
     ax_a.set_xlim(-0.02, 1.03)
     ax_a.set_ylim(-0.02, 1.03)
     ax_a.set_xlabel("Analytical Eq. 7.2 Prob_EVT (N - 1)", fontsize=8.8, color=c_ink)

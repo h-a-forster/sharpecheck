@@ -214,3 +214,25 @@ def test_sharpe_ci_hac_bandwidth_and_kernel_passthrough() -> None:
     ci_fix = sharpe_ci(x, "hac", bandwidth=15.0)
     _, se_fix, _ = hac_se(x, prewhiten=False, bandwidth=15.0)
     assert ci_fix.se == pytest.approx(se_fix, rel=1e-12)
+
+
+def test_long_run_cov_prewhitened_effective_bandwidth_uses_residuals() -> None:
+    from sharpecheck.hac import _long_run_cov_with_bw
+
+    rng = np.random.default_rng(21)
+    t = 1000
+    y = np.empty(t)
+    y[0] = 0.0
+    e = rng.standard_normal(t)
+    for i in range(1, t):
+        y[i] = 0.7 * y[i - 1] + e[i]
+    psi_raw, bw_raw = _long_run_cov_with_bw(y, "qs", "andrews", prewhiten=False)
+    psi_pw, bw_pw = _long_run_cov_with_bw(y, "qs", "andrews", prewhiten=True)
+    assert np.allclose(psi_raw, long_run_cov(y, "qs", "andrews", prewhiten=False), rtol=1e-12)
+    assert np.allclose(psi_pw, long_run_cov(y, "qs", "andrews", prewhiten=True), rtol=1e-12)
+    # VAR(1) prewhitening removes AR(1) persistence, so the residual bandwidth is far smaller.
+    assert bw_raw > 5.0
+    assert bw_pw < bw_raw / 2.0
+    _, bw_nw_raw = _long_run_cov_with_bw(y, "qs", "newey_west", prewhiten=False)
+    _, bw_nw_pw = _long_run_cov_with_bw(y, "qs", "newey_west", prewhiten=True)
+    assert bw_nw_pw < bw_nw_raw / 2.0

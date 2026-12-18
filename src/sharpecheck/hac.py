@@ -178,28 +178,15 @@ def kernel_sum(y: FloatArray, kernel: Kernel, bandwidth: float) -> FloatArray:
     return out
 
 
-def long_run_cov(
+def _long_run_cov_with_bw(
     y: ArrayLike,
     kernel: Kernel = "qs",
     bandwidth: float | BandwidthRule | None = None,
     *,
     prewhiten: bool = False,
     dof_adjust: int = 0,
-) -> FloatArray:
-    """Kernel estimate of the long-run covariance of the (T x k) series ``y``.
-
-    ``y`` is demeaned internally. ``dof_adjust = d`` multiplies by T / (T - d) (Ledoit and
-    Wolf 2008 use d = 4 for the difference test). ``bandwidth=None`` or ``"andrews"`` uses
-    :func:`andrews_bandwidth`, ``"newey_west"`` uses :func:`newey_west_bandwidth` (on the
-    prewhitened residuals when ``prewhiten``), and a positive float fixes ``S_T``.
-
-    Prewhitening (Andrews and Monahan 1992): OLS VAR(1) ``y_t = A y_{t-1} + e_t``; singular
-    values of ``A`` above 0.97 are set to 0.97 and the residuals recomputed; the estimate
-    on ``e`` is recoloured by ``(I - A)^{-1} Psi_e (I - A)^{-T}``.
-
-    All steps run on columns divided by their sample standard deviations and the result is
-    scaled back, so rescaling a column of ``y`` rescales the estimate exactly (DESIGN 4.3).
-    """
+) -> tuple[FloatArray, float]:
+    """Internal implementation of :func:`long_run_cov` returning ``(psi, effective_bandwidth)``."""
     _check_kernel(kernel)
     arr = np.asarray(y, dtype=np.float64)
     if arr.ndim == 1:
@@ -228,7 +215,7 @@ def long_run_cov(
     scale: FloatArray = t / (t - dof_adjust) * np.outer(sd, sd)
     if not prewhiten:
         bw = _resolve_bandwidth(a, kernel, bandwidth)
-        return scale * kernel_sum(a, kernel, bw)
+        return scale * kernel_sum(a, kernel, bw), bw
     y0, y1 = a[:-1], a[1:]
     coef, *_ = np.linalg.lstsq(y0, y1, rcond=None)  # y1 ~ y0 @ coef, so A = coef.T
     amat = coef.T
@@ -239,4 +226,31 @@ def long_run_cov(
     bw = _resolve_bandwidth(e, kernel, bandwidth)
     psi_e = kernel_sum(e, kernel, bw)
     binv = np.linalg.inv(np.eye(k) - amat)
-    return scale * (binv @ psi_e @ binv.T)
+    return scale * (binv @ psi_e @ binv.T), bw
+
+
+def long_run_cov(
+    y: ArrayLike,
+    kernel: Kernel = "qs",
+    bandwidth: float | BandwidthRule | None = None,
+    *,
+    prewhiten: bool = False,
+    dof_adjust: int = 0,
+) -> FloatArray:
+    """Kernel estimate of the long-run covariance of the (T x k) series ``y``.
+
+    ``y`` is demeaned internally. ``dof_adjust = d`` multiplies by T / (T - d) (Ledoit and
+    Wolf 2008 use d = 4 for the difference test). ``bandwidth=None`` or ``"andrews"`` uses
+    :func:`andrews_bandwidth`, ``"newey_west"`` uses :func:`newey_west_bandwidth` (on the
+    prewhitened residuals when ``prewhiten``), and a positive float fixes ``S_T``.
+
+    Prewhitening (Andrews and Monahan 1992): OLS VAR(1) ``y_t = A y_{t-1} + e_t``; singular
+    values of ``A`` above 0.97 are set to 0.97 and the residuals recomputed; the estimate
+    on ``e`` is recoloured by ``(I - A)^{-1} Psi_e (I - A)^{-T}``.
+
+    All steps run on columns divided by their sample standard deviations and the result is
+    scaled back, so rescaling a column of ``y`` rescales the estimate exactly (DESIGN 4.3).
+    """
+    return _long_run_cov_with_bw(y, kernel, bandwidth, prewhiten=prewhiten, dof_adjust=dof_adjust)[
+        0
+    ]

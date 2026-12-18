@@ -31,7 +31,7 @@ from scipy import stats
 
 from sharpecheck.bootstrap import block_se_sr, default_block, sr_tstar
 from sharpecheck.checkpoint import worker_limit
-from sharpecheck.hac import andrews_bandwidth, long_run_cov, newey_west_bandwidth
+from sharpecheck.hac import _long_run_cov_with_bw
 from sharpecheck.montecarlo.dgps import simulate
 from sharpecheck.montecarlo.report import wilson_interval
 from sharpecheck.montecarlo.runner import unit_seed
@@ -68,14 +68,8 @@ def _hac_se_and_bw(
         return math.nan, math.nan
     grad = np.array([gam / var**1.5, -mu / (2 * var**1.5)])
     y = np.column_stack([r - mu, r * r - gam])
-    if isinstance(bandwidth, (int, float)):
-        bw = float(bandwidth)
-    elif bandwidth == "newey_west":
-        bw = newey_west_bandwidth(y, kernel)  # type: ignore[arg-type]
-    else:
-        bw = andrews_bandwidth(y, kernel)  # type: ignore[arg-type]
     try:
-        psi = long_run_cov(
+        psi, bw = _long_run_cov_with_bw(
             y,
             kernel,  # type: ignore[arg-type]
             bandwidth=bandwidth,  # type: ignore[arg-type]
@@ -83,7 +77,7 @@ def _hac_se_and_bw(
             dof_adjust=2,
         )
     except np.linalg.LinAlgError:
-        return math.nan, bw
+        return math.nan, math.nan
     q = float(grad @ psi @ grad)
     if not (math.isfinite(q) and q > 0):
         return math.nan, bw

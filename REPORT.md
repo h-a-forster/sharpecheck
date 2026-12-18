@@ -173,7 +173,7 @@ At $T = 2{,}520$, SR = 0.3 (95% Wilson half-width ~1.4–2.1 pp):
 | Variant | `garch-t7` cov (mean SE / emp SD) | `regime` cov (mean SE / emp SD) | `ar1-0.2` control |
 |---|---|---|---|
 | `hac_andrews` (QS, Andrews) | 84.8% (0.722, $\bar{S}_T = 2.9$) | 88.1% (0.793, $\bar{S}_T = 4.2$) | 94.5% |
-| `hac_pw_andrews` (QS, PW Andrews) | 84.6% (0.720, $\bar{S}_T = 2.9$) | 86.1% (0.755, $\bar{S}_T = 4.2$) | 95.2% |
+| `hac_pw_andrews` (QS, PW Andrews) | 84.6% (0.720, $\bar{S}_T = 0.9$) | 86.1% (0.755, $\bar{S}_T = 1.5$) | 95.2% |
 | `hac_nw94` (QS, Newey–West 1994) | 85.8% (0.744, $\bar{S}_T = 9.4$) | 91.5% (0.894, $\bar{S}_T = 10.8$) | 94.5% |
 | `hac_bartlett_nw94` (Bartlett, NW94) | 86.9% (0.762, $\bar{S}_T = 20.4$) | 92.4% (0.932, $\bar{S}_T = 23.2$) | 94.1% |
 | `hac_bw_sqrt` (QS, $S_T = 50$) | 88.4% (0.818) | **94.2%** (0.998) | 94.1% |
@@ -192,7 +192,7 @@ Two findings stand out:
    $b$ reaches **94.4%** at $b = 50$ (and 93.9%–94.1% already at $T = 1{,}000$).
 2. **Persistent GARCH-t7 improves substantially but does not reach 95% even at $S_T = b = 100$.**
    With $\alpha + \beta = 0.98$ (half-life ~34 lags) and heavy $t_7$ tails, moving from
-   Andrews ($\bar{S}_T = 2.9$, 84.6%) to $S_T = 100$ (89.4%) or matched block-SE bootstrap at
+   Andrews ($\bar{S}_T = 2.9$, 84.8%; prewhitened $\bar{S}_T = 0.9$, 84.6%) to $S_T = 100$ (89.4%) or matched block-SE bootstrap at
    $b = 100$ (91.1%) closes roughly half the gap, but the mean SE still reaches only 84–86% of
    the empirical SD of $\widehat{\text{SR}}$. On the `ar1-0.2` control, all variants stay in
    94.0%–96.2% (except `boot_ts_hacse` at $b = 100$: 97.1%).

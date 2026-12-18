@@ -592,3 +592,25 @@ def test_figure6_study_checkpoint_resume_and_outputs(tmp_path: Path) -> None:
     panel = raw_noise_panel(np.random.default_rng(1), 40, 4)
     aud = audit_pbo_panel(panel, n_blocks=4, profiles=("canonical", "def22"))
     assert aud["canonical"].status == "ok" and aud["def22"].status == "ok"
+
+
+def test_pbo_audit_edge_cases_regression(tmp_path: Path) -> None:
+    # 1. prob_mc_single_split refuses 1-column and constant-column panels loudly
+    with pytest.raises(ValueError, match="2 columns"):
+        prob_mc_single_split(np.arange(10.0).reshape(10, 1))
+    with pytest.raises(ValueError, match="zero variance"):
+        prob_mc_single_split(np.ones((10, 2)))
+
+    # 2. Figure6StudyResult.summary_dict() and write_pbo_audit() handle SR=0-only subsets
+    sr0_study = run_figure6_study(reps=2, n_blocks=10, seed=1, rows=(FIGURE6_TABLE[0],))
+    summ = sr0_study.summary_dict()
+    assert summ["largest_paper_cscv_excess"] is None
+    assert summ["sr0_min_mean_cscv"] > 0.99
+    write_pbo_audit(tmp_path / "sr0_only", figure6=sr0_study)
+    assert (tmp_path / "sr0_only" / "summary.json").exists()
+
+    # 3. run_profile returns clean status='error' on 1-col or inf inputs even with NaNs present
+    one_col_nan = np.array([[1.0], [np.nan], [2.0], [3.0]])
+    assert run_profile(one_col_nan, "fynance", n_blocks=2).status == "error"
+    inf_and_nan = np.array([[1.0, np.inf], [2.0, np.nan], [3.0, 4.0], [5.0, 6.0]])
+    assert run_profile(inf_and_nan, "fynance", n_blocks=2).status == "error"

@@ -701,11 +701,12 @@ def _cmd_pbo(args: argparse.Namespace) -> int:
     print(f"  MAE |our CSCV - EVT(N-1)| (SR>0)  : {summary['mae_our_cscv_vs_evt_sr_pos']:.4f}")
     print(f"  max |Prob_Loss - PBO|             : {summary['max_abs_prob_loss_vs_pbo']:.4f}")
     ex = summary["largest_paper_cscv_excess"]
-    print(
-        f"  largest paper Mean_CSCV excess    : ({ex['sr']},{ex['t']},{ex['n']}) "
-        f"paper {ex['paper_mean_cscv']:.3f} vs ours {ex['our_mean_cscv']:.3f} "
-        f"(+{ex['paper_minus_ours']:.3f}, z={ex['z_score']:+.1f})"
-    )
+    if ex is not None:
+        print(
+            f"  largest paper Mean_CSCV excess    : ({ex['sr']},{ex['t']},{ex['n']}) "
+            f"paper {ex['paper_mean_cscv']:.3f} vs ours {ex['our_mean_cscv']:.3f} "
+            f"(+{ex['paper_minus_ours']:.3f}, z={ex['z_score']:+.1f})"
+        )
     return 0
 
 
