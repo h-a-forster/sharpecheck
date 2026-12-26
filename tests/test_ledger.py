@@ -656,3 +656,60 @@ def test_enclosure_undefined_serialization_strict_json(
     assert d["calmar"]["reason"] == "zero_drawdown"
     assert d["omega"]["reason"] == "no_downside_mass"
     assert Enclosure.undefined("zero_variance").to_dict()["defined"] is False
+
+
+def test_ledger_hardening_overflow_bankruptcy_and_edge_cases() -> None:
+    import sys
+
+    from sharpecheck.ledger import KenFrenchAuditSummary, parse_monthly_exact
+
+    # 1. Large rationals (> float_info.max) keep certified float bounds without OverflowError
+    huge = Fraction(10**400)
+    e_pos = Enclosure.from_exact(huge)
+    assert e_pos.to_float() == math.inf
+    assert e_pos.to_float_bounds() == (sys.float_info.max, math.inf)
+    e_neg = Enclosure.from_exact(-huge)
+    assert e_neg.to_float() == -math.inf
+    assert e_neg.to_float_bounds() == (-math.inf, -sys.float_info.max)
+    perf_huge = evaluate_returns([Fraction(20)], periods_per_year=252)
+    assert perf_huge.cagr.to_float_bounds() == (sys.float_info.max, math.inf)
+
+    # audit_conventions handles float64 wealth overflow cleanly (both cumulative and single-period)
+    aud_ov = audit_conventions([Fraction(1)] * 1100, name="overflow")
+    assert aud_ov.float_drift.float64_wealth == math.inf
+    assert aud_ov.float_drift.ulp_distance is None
+    assert aud_ov.by_convention()["float64_wealth_drift"].alternative.reason == "float64_overflow"
+    aud_big_r = audit_conventions([Fraction(10**400), Fraction(10**400 + 1)], name="huge_r")
+    assert aud_big_r.float_drift.float64_wealth == math.inf
+    assert aud_big_r.float_drift.ulp_distance is None
+    assert aud_big_r.to_dict()["name"] == "huge_r"
+
+    # 2. PortfolioLedger rejects negative equity on the final bar (would give return < -1)
+    pl = PortfolioLedger(initial_cash=100, allow_short=True, allow_margin=True)
+    with pytest.raises(ValueError, match="negative equity"):
+        pl.run([{"A": 100}, {"A": 250}], [Trade(period=0, asset="A", quantity=-1, price=100)])
+    # Exact 0 equity on final bar (return == -1) remains valid
+    hist_zero = pl.run(
+        [{"A": 100}, {"A": 200}], [Trade(period=0, asset="A", quantity=-1, price=100)]
+    )
+    assert hist_zero.returns == (Fraction(-1),)
+    assert hist_zero.performance().terminal_wealth == Fraction(0)
+
+    # 3. Constant non-zero returns report zero_variance (not indeterminate_zero_variance) for log SR
+    aud_const = audit_conventions([Fraction(1, 100)] * 5, name="const")
+    assert aud_const.by_convention()["sharpe_log_returns"].alternative.reason == "zero_variance"
+
+    # 4. KenFrenchAuditSummary.summary_dict handles all-undefined conventions cleanly
+    kfs = KenFrenchAuditSummary(
+        "2020-01", "2020-05", 5, 151, "value-weighted", ("ff3",), {}, (("ff3", aud_const),)
+    )
+    sdict = kfs.summary_dict()
+    assert sdict["conventions"]["sharpe_log_returns"]["rel_diff_pct_median"] is None
+
+    # 5. Bool/float validation on evaluate_returns and month validation in parse_monthly_exact
+    with pytest.raises(ValueError, match="ddof"):
+        evaluate_returns([Fraction(1, 100), Fraction(2, 100)], ddof=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="calendar_days"):
+        evaluate_returns([Fraction(1, 100)], cagr_basis="calendar_days", calendar_days=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="YYYYMM"):
+        parse_monthly_exact(",Mkt-RF,SMB,HML,RF\n202013,1.0,0.0,0.0,0.1\n", factors=True)

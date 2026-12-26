@@ -51,7 +51,7 @@ def ledoit_wolf_cov(window: ArrayLike) -> tuple[FloatArray, float]:
     # sum_t ||x_t x_t' - S||_F^2 = sum_t ||x_t||^4 - M ||S||_F^2
     sq = np.sum(xc * xc, axis=1)
     b_bar2 = float((np.sum(sq * sq) - m_obs * np.sum(s * s)) / (m_obs**2) / n)
-    b2 = min(b_bar2, d2)
+    b2 = max(0.0, min(b_bar2, d2))
     delta = b2 / d2 if d2 > 0 else 1.0
     return delta * mu * np.eye(n) + (1 - delta) * s, float(delta)
 
@@ -80,6 +80,8 @@ def hrp(cov: ArrayLike) -> FloatArray:
     of ``d`` (PyPortfolioOpt clusters on ``d`` directly, so results can differ).
     """
     c = np.asarray(cov, dtype=np.float64)
+    if c.ndim != 2 or c.shape[0] != c.shape[1] or c.shape[0] == 0:
+        raise ValueError("cov must be a non-empty square 2-D matrix")
     n = c.shape[0]
     if n == 1:
         return np.ones(1)
@@ -121,9 +123,9 @@ def weights(rule: Rule, window: ArrayLike) -> FloatArray:
     if rule == "inverse_vol":
         return inverse_vol(x)
     if rule == "gmv_sample":
-        return gmv(np.cov(x, rowvar=False, ddof=1))
+        return gmv(np.atleast_2d(np.cov(x, rowvar=False, ddof=1)))
     if rule == "gmv_lw":
         return gmv(ledoit_wolf_cov(x)[0])
     if rule == "hrp":
-        return hrp(np.cov(x, rowvar=False, ddof=1))
+        return hrp(np.atleast_2d(np.cov(x, rowvar=False, ddof=1)))
     raise ValueError(f"unknown rule {rule!r}; choose from {RULES}")

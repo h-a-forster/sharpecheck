@@ -7,6 +7,7 @@ Sharpe-ratio methods (Lo 2002; Ledoit and Wolf 2008). Formulas: DESIGN 4.3.
 
 from __future__ import annotations
 
+import math
 from typing import Literal
 
 import numpy as np
@@ -32,20 +33,25 @@ def _check_kernel(kernel: str) -> None:
 def kernel_weights(lags: ArrayLike, bandwidth: float, kernel: Kernel = "qs") -> FloatArray:
     """Kernel weights k(j / S_T) for integer lags ``j``."""
     _check_kernel(kernel)
-    if not bandwidth > 0:
-        raise ValueError(f"bandwidth must be positive, got {bandwidth}")
+    if isinstance(bandwidth, bool) or not (math.isfinite(bandwidth) and bandwidth > 0):
+        raise ValueError(f"bandwidth must be finite and positive, got {bandwidth}")
     x = np.abs(np.asarray(lags, dtype=np.float64)) / float(bandwidth)
     if kernel == "bartlett":
         return np.where(x <= 1.0, 1.0 - x, 0.0)
     if kernel == "parzen":
+        xm = np.where(x <= 1.0, x, 0.0)
         return np.where(
-            x <= 0.5, 1.0 - 6.0 * x**2 + 6.0 * x**3, np.where(x <= 1.0, 2.0 * (1.0 - x) ** 3, 0.0)
+            x <= 0.5,
+            1.0 - 6.0 * xm**2 + 6.0 * xm**3,
+            np.where(x <= 1.0, 2.0 * (1.0 - xm) ** 3, 0.0),
         )
     z = 6.0 * np.pi * x / 5.0
-    with np.errstate(divide="ignore", invalid="ignore"):
-        w = 3.0 / z**2 * (np.sin(z) / z - np.cos(z))
     small = z < 1e-2  # series 1 - z^2/10 + z^4/280 avoids cancellation near 0
-    return np.where(small, 1.0 - z**2 / 10.0 + z**4 / 280.0, w)
+    zs = np.where(small, z, 0.0)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        w = 3.0 / z**2 * (np.sin(z) / z - np.cos(z))
+        poly = 1.0 - zs**2 / 10.0 + zs**4 / 280.0
+    return np.where(small, poly, w)
 
 
 def andrews_bandwidth(y: ArrayLike, kernel: Kernel = "qs") -> float:
@@ -60,7 +66,9 @@ def andrews_bandwidth(y: ArrayLike, kernel: Kernel = "qs") -> float:
     """
     _check_kernel(kernel)
     arr = np.asarray(y, dtype=np.float64)
-    a = as_float_2d(arr.reshape(arr.shape[0], -1) if arr.ndim else arr, "y", min_rows=3)
+    if arr.ndim == 1:
+        arr = arr[:, None]
+    a = as_float_2d(arr, "y", min_rows=3)
     t = a.shape[0]
     mu = corrected_mean(a, axis=0)
     a = a - mu
@@ -102,7 +110,9 @@ def newey_west_bandwidth(y: ArrayLike, kernel: Kernel = "qs") -> float:
     """
     _check_kernel(kernel)
     arr = np.asarray(y, dtype=np.float64)
-    a = as_float_2d(arr.reshape(arr.shape[0], -1) if arr.ndim else arr, "y", min_rows=3)
+    if arr.ndim == 1:
+        arr = arr[:, None]
+    a = as_float_2d(arr, "y", min_rows=3)
     t = a.shape[0]
     mu = corrected_mean(a, axis=0)
     a = a - mu
@@ -141,9 +151,11 @@ def _resolve_bandwidth(
         raise ValueError(
             f"bandwidth must be a positive float or one of {BANDWIDTH_RULES}, got {bandwidth!r}"
         )
+    if isinstance(bandwidth, bool):
+        raise ValueError(f"bandwidth must be finite and positive, got {bandwidth!r}")
     bw = float(bandwidth)
-    if not bw > 0:
-        raise ValueError(f"bandwidth must be positive, got {bandwidth}")
+    if not (math.isfinite(bw) and bw > 0):
+        raise ValueError(f"bandwidth must be finite and positive, got {bandwidth}")
     return bw
 
 
@@ -193,15 +205,21 @@ def _long_run_cov_with_bw(
         arr = arr[:, None]
     a = as_float_2d(arr, "y", min_rows=4)
     t, k = a.shape
-    if not 0 <= dof_adjust < t:
-        raise ValueError(f"dof_adjust must be in [0, T), got {dof_adjust}")
+    if (
+        isinstance(dof_adjust, bool)
+        or not isinstance(dof_adjust, (int, np.integer))
+        or not 0 <= dof_adjust < t
+    ):
+        raise ValueError(f"dof_adjust must be an integer in [0, T), got {dof_adjust}")
     if isinstance(bandwidth, str):
         if bandwidth not in BANDWIDTH_RULES:
             raise ValueError(
                 f"bandwidth must be a positive float or one of {BANDWIDTH_RULES}, got {bandwidth!r}"
             )
-    elif bandwidth is not None and not bandwidth > 0:
-        raise ValueError(f"bandwidth must be positive, got {bandwidth}")
+    elif bandwidth is not None and (
+        isinstance(bandwidth, bool) or not (math.isfinite(bandwidth) and bandwidth > 0)
+    ):
+        raise ValueError(f"bandwidth must be finite and positive, got {bandwidth}")
     mu = corrected_mean(a, axis=0)
     a = a - mu
     # Work on standardised columns and scale back at the end, so the estimate is

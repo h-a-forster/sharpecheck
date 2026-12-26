@@ -138,3 +138,12 @@ def test_pbo_cli_run_and_audit(tmp_path: Path, capsys: pytest.CaptureFixture[str
     }
     assert (out_dir / "differential_audit.csv").exists()
     assert (out_dir / "summary.json").exists()
+
+
+def test_cli_compare_same_column(csv: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rc = main(["compare", str(csv), "a", "a", "--n-boot", "49", "--seed", "1", "--json"])
+    assert rc == 0
+    rows = json.loads(capsys.readouterr().out, parse_constant=_reject_constant)
+    assert len(rows) == 4
+    assert all(r["statistic"] is None and r["pvalue"] is None for r in rows)
+    assert all("details.reason" in r for r in rows)

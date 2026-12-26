@@ -236,3 +236,31 @@ def test_long_run_cov_prewhitened_effective_bandwidth_uses_residuals() -> None:
     _, bw_nw_raw = _long_run_cov_with_bw(y, "qs", "newey_west", prewhiten=False)
     _, bw_nw_pw = _long_run_cov_with_bw(y, "qs", "newey_west", prewhiten=True)
     assert bw_nw_pw < bw_nw_raw / 2.0
+
+
+def test_hac_bandwidth_and_shape_validation() -> None:
+    import warnings
+
+    rng = np.random.default_rng(31)
+    y = rng.standard_normal((50, 2))
+    for kernel in ("bartlett", "parzen", "qs"):
+        with pytest.raises(ValueError, match="bandwidth"):
+            long_run_cov(y, kernel, bandwidth=math.inf)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="bandwidth"):
+            kernel_weights([0, 1], math.inf, kernel)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="bandwidth"):
+        long_run_cov(y, "qs", bandwidth=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="dof_adjust"):
+        long_run_cov(y, "qs", dof_adjust=1.5)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="columns"):
+        long_run_cov(np.empty((10, 0)), "qs")
+    y3 = rng.standard_normal((10, 2, 2))
+    with pytest.raises(ValueError, match="2-D"):
+        andrews_bandwidth(y3)
+    with pytest.raises(ValueError, match="2-D"):
+        newey_west_bandwidth(y3)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for kernel in ("bartlett", "parzen", "qs"):
+            kernel_weights([math.inf], 2.0, kernel)  # type: ignore[arg-type]
+    assert not caught

@@ -11,6 +11,7 @@ from scipy import stats
 from sharpecheck import bootstrap
 from sharpecheck.bootstrap import (
     block_se_sr,
+    calibrate_block,
     circular_block_indices,
     default_block,
     iid_se_diff,
@@ -285,3 +286,72 @@ def test_boot_iid_uses_iid_standard_error() -> None:
     assert res.details["se"] == pytest.approx(se_iid, rel=1e-10)
     res4 = lw_boot_test(a, b, block=4, n_boot=199, seed=1)
     assert res4.details["se"] == pytest.approx(lw_hac_se(a, b)[1], rel=1e-12)
+
+
+def test_bootstrap_block_equal_nobs_and_centered_moments() -> None:
+    rng = np.random.default_rng(123)
+    x1 = rng.standard_normal(50) + 0.1
+    x2 = rng.standard_normal(50) + 0.05
+    with pytest.raises(ValueError, match="block"):
+        block_se_sr(x1, 50)
+    with pytest.raises(ValueError, match="block"):
+        sharpe_ci(x1, "boot_ts", block=50, n_boot=49, seed=0)
+    with pytest.raises(ValueError, match="block"):
+        lw_boot_test(x1, x2, block=50, n_boot=49, seed=0)
+    with pytest.raises(ValueError, match="block"):
+        block_se_sr(x1, True)  # type: ignore[arg-type]
+
+    # Constant non-binary float returns nan, not ~2e6 rounding garbage
+    assert math.isnan(block_se_sr(np.full(50, 0.1), 1))
+    # High-mean series matches Mertens SE (zero catastrophic cancellation)
+    xh = 1e8 + rng.standard_normal(50)
+    assert block_se_sr(xh, 1) == pytest.approx(sharpe_ci(xh, "mertens").se, rel=1e-10)
+
+
+def test_calibrate_block_scale_invariant_and_validated() -> None:
+    rng = np.random.default_rng(7)
+    e = rng.standard_normal((60, 2))
+    x1, x2 = np.zeros(60), np.zeros(60)
+    for i in range(1, 60):
+        x1[i] = 0.5 * x1[i - 1] + 0.3 * x2[i - 1] + e[i, 0]
+        x2[i] = 0.3 * x1[i - 1] + 0.5 * x2[i - 1] + e[i, 1]
+    b1, g1 = calibrate_block(np.column_stack([x1, x2]), (1, 2, 4), n_pseudo=25, n_boot=29, seed=0)
+    b2, g2 = calibrate_block(
+        np.column_stack([x1, 100.0 * x2]), (1, 2, 4), n_pseudo=25, n_boot=29, seed=0
+    )
+    assert b1 == b2
+    assert g1 == g2
+    with pytest.raises(ValueError):
+        calibrate_block(np.column_stack([x1, x2]), (), n_pseudo=2, n_boot=10, seed=0)
+    with pytest.raises(ValueError):
+        calibrate_block(np.column_stack([x1, x2]), (60,), n_pseudo=2, n_boot=10, seed=0)
+    with pytest.raises(ValueError):
+        calibrate_block(np.column_stack([x1, x2]), (1, 2), n_pseudo=0, n_boot=10, seed=0)
+
+
+def test_compare_small_t_and_rescaled_identical_series() -> None:
+    a4 = np.array([0.1, -0.2, 0.3, -0.1])
+    b4 = np.array([0.2, 0.1, -0.1, 0.3])
+    with pytest.raises(ValueError, match="at least 5"):
+        lw_hac_test(a4, b4)
+    with pytest.raises(ValueError, match="at least 5"):
+        lw_boot_test(a4, b4, block=2, n_boot=49, seed=0)
+    res_iid = lw_boot_test(a4, b4, block=1, n_boot=49, seed=0)
+    assert math.isfinite(res_iid.pvalue)
+
+    rng = np.random.default_rng(123)
+    x = rng.standard_normal(100) + 0.1
+    for c in (1.0, 3.0, math.pi, 7.0):
+        r_jkm = jkm_test(x, c * x)
+        r_hac = lw_hac_test(x, c * x, prewhiten=True)
+        r_hac_raw = lw_hac_test(x, c * x, prewhiten=False)
+        r_biid = lw_boot_test(x, c * x, block=1, n_boot=49, seed=0)
+        r_bts = lw_boot_test(x, c * x, block=4, n_boot=49, seed=0)
+        for r in (r_jkm, r_hac, r_hac_raw, r_biid, r_bts):
+            assert math.isnan(r.statistic)
+            assert math.isnan(r.pvalue)
+            assert "reason" in r.details
+
+    # Shifted identical series (rho = 1, SR1 != SR2) still has positive variance
+    r_shift = jkm_test(x, x + 0.05)
+    assert math.isfinite(r_shift.statistic) and math.isfinite(r_shift.pvalue)

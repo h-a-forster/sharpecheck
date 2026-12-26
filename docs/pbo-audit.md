@@ -126,7 +126,7 @@ JSON summary: [`results/pbo/summary.json`](../results/pbo/summary.json).
 
 At `(SR = 2, T = 1000, N = 100)` (paper `Mean_CSCV = 0.163`, `Prob_EVT = 0.099`, canonical CSCV
 `0.100`), we ruled out the obvious estimator-convention explanations:
-- varying $S \in \{2, 4, 8, 10\}$ gives `0.140 / 0.115 / 0.100 / 0.106` (with `Std_CSCV` matching
+- varying $S \in \{2, 4, 8, 10\}$ ($K = 100$ panels) gives `0.140 / 0.115 / 0.100 / 0.106` (with `Std_CSCV` matching
   the paper best at $S = 10$);
 - replacing median OOS with mean OOS (Conclusions p. 28) gives `0.106`;
 - integrating a Gaussian KDE of the logits (Scott / Silverman bandwidth) gives `0.107`;

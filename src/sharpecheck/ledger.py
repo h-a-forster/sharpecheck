@@ -27,6 +27,7 @@ import io
 import json
 import math
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
@@ -261,15 +262,28 @@ def _dyadic_exp(x: tuple[int, int], bits: int) -> tuple[int, int]:
     return _dyadic_round((cur_lo, cur_hi), wbits, bits)
 
 
+def _safe_float(q: Fraction) -> float:
+    try:
+        return float(q)
+    except OverflowError:
+        return math.inf if q > 0 else -math.inf
+
+
 def _float_floor(q: Fraction) -> float:
-    f = float(q)
+    try:
+        f = float(q)
+    except OverflowError:
+        return sys.float_info.max if q > 0 else -math.inf
     if math.isfinite(f) and Fraction(f) > q:
         f = math.nextafter(f, -math.inf)
     return f
 
 
 def _float_ceil(q: Fraction) -> float:
-    f = float(q)
+    try:
+        f = float(q)
+    except OverflowError:
+        return math.inf if q > 0 else -sys.float_info.max
     if math.isfinite(f) and Fraction(f) < q:
         f = math.nextafter(f, math.inf)
     return f
@@ -354,8 +368,8 @@ class Enclosure:
         if self.lo is None or self.hi is None:
             return math.nan
         if self.exact is not None:
-            return float(self.exact)
-        return float((self.lo + self.hi) / 2)
+            return _safe_float(self.exact)
+        return _safe_float((self.lo + self.hi) / 2)
 
     def to_float_bounds(self) -> tuple[float, float]:
         """Certified IEEE-754 float64 bounds ``(f_lo, f_hi)`` with ``f_lo <= lo <= hi <= f_hi``."""
@@ -472,7 +486,7 @@ class Enclosure:
             "exact": f"{self.exact.numerator}/{self.exact.denominator}"
             if self.exact is not None
             else None,
-            "width": float(w) if w is not None else None,
+            "width": _safe_float(w) if w is not None else None,
             "reason": None,
         }
 
@@ -865,7 +879,7 @@ def evaluate_returns(
     """
     if not returns:
         raise ValueError("returns must be non-empty")
-    if ddof not in (0, 1):
+    if isinstance(ddof, bool) or ddof not in (0, 1):
         raise ValueError(f"ddof must be 0 or 1, got {ddof}")
     if cagr_basis not in ("periods", "calendar_days"):
         raise ValueError(f"cagr_basis must be 'periods' or 'calendar_days', got {cagr_basis!r}")
@@ -881,7 +895,12 @@ def evaluate_returns(
     if dpy <= 0:
         raise ValueError(f"days_per_year must be positive, got {dpy}")
     if cagr_basis == "calendar_days":
-        if calendar_days is None or calendar_days <= 0:
+        if (
+            calendar_days is None
+            or isinstance(calendar_days, bool)
+            or not isinstance(calendar_days, int)
+            or calendar_days <= 0
+        ):
             raise ValueError(
                 "calendar_days must be a positive integer when cagr_basis='calendar_days'"
             )
@@ -1270,6 +1289,8 @@ class PortfolioLedger:
                     raise ValueError(f"missing price for held asset {asset!r} at period {t}")
                 mv += qty * bar_prices[asset]
             equity = cash + mv
+            if equity < 0:
+                raise ValueError(f"negative equity at period {t}: {equity}")
 
             gross_to = traded_notional / ref_equity
             one_way_to = gross_to / 2
@@ -1334,13 +1355,16 @@ def _certified_log_sharpe(
     if n <= ddof:
         return Enclosure.undefined("insufficient_observations")
     wbits = max(bits, 96) + 32
-    logs: list[tuple[int, int]] = []
+    ratios: list[Fraction] = []
     for r, f in zip(r_frac, rf_frac, strict=True):
         gr = Fraction(1) + r
         gf = Fraction(1) + f
         if gr <= 0 or gf <= 0:
             return Enclosure.undefined("non_positive_gross_return")
-        logs.append(_dyadic_ln(gr / gf, wbits))
+        ratios.append(gr / gf)
+    if all(x == ratios[0] for x in ratios):
+        return Enclosure.undefined("zero_variance")
+    logs: list[tuple[int, int]] = [_dyadic_ln(ratio, wbits) for ratio in ratios]
 
     sum_lo = sum(iv[0] for iv in logs)
     sum_hi = sum(iv[1] for iv in logs)
@@ -1419,19 +1443,23 @@ class FloatDriftSummary:
 
     exact_wealth: Fraction
     float64_wealth: float
-    abs_error: Fraction
-    rel_error: Fraction
-    ulp_distance: int
-    dollar_drift_per_million: Fraction
+    abs_error: Fraction | None
+    rel_error: Fraction | None
+    ulp_distance: int | None
+    dollar_drift_per_million: Fraction | None
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "exact_wealth": float(self.exact_wealth),
+            "exact_wealth": _safe_float(self.exact_wealth),
             "float64_wealth": self.float64_wealth,
-            "abs_error": float(self.abs_error),
-            "rel_error": float(self.rel_error),
+            "abs_error": _safe_float(self.abs_error) if self.abs_error is not None else math.nan,
+            "rel_error": _safe_float(self.rel_error) if self.rel_error is not None else math.nan,
             "ulp_distance": self.ulp_distance,
-            "dollar_drift_per_million": float(self.dollar_drift_per_million),
+            "dollar_drift_per_million": (
+                _safe_float(self.dollar_drift_per_million)
+                if self.dollar_drift_per_million is not None
+                else math.nan
+            ),
         }
 
 
@@ -1686,13 +1714,25 @@ def audit_conventions(
     # Exact float64 naive compounding drift vs exact Fraction terminal wealth
     w_f64 = 1.0
     for r in r_frac:
-        w_f64 *= 1.0 + float(r)
+        w_f64 *= 1.0 + _safe_float(r)
     w_exact = base.terminal_wealth
-    w_f64_frac = Fraction(w_f64)
-    abs_err = w_f64_frac - w_exact
-    rel_err = abs_err / w_exact if w_exact != 0 else Fraction(0)
-    ulp_dist = _float64_ulp_distance(w_f64, float(w_exact))
-    dollar_drift = abs_err * Fraction(1_000_000)
+    if math.isfinite(w_f64):
+        w_f64_frac = Fraction(w_f64)
+        abs_err_val = w_f64_frac - w_exact
+        abs_err: Fraction | None = abs_err_val
+        rel_err: Fraction | None = abs_err_val / w_exact if w_exact != 0 else Fraction(0)
+        w_exact_f64 = _safe_float(w_exact)
+        ulp_dist: int | None = (
+            _float64_ulp_distance(w_f64, w_exact_f64) if math.isfinite(w_exact_f64) else None
+        )
+        dollar_drift: Fraction | None = abs_err_val * Fraction(1_000_000)
+        alt_wealth = Enclosure.from_exact(w_f64_frac)
+    else:
+        abs_err = None
+        rel_err = None
+        ulp_dist = None
+        dollar_drift = None
+        alt_wealth = Enclosure.undefined("float64_overflow")
 
     drift = FloatDriftSummary(
         exact_wealth=w_exact,
@@ -1709,7 +1749,7 @@ def audit_conventions(
             "exact Fraction compounding",
             "naive float64 compounding",
             Enclosure.from_exact(w_exact),
-            Enclosure.from_exact(w_f64_frac),
+            alt_wealth,
         )
     )
 
@@ -1765,8 +1805,8 @@ def parse_monthly_exact(
         parts = [p.strip() for p in ln.split(",")]
         if len(parts) != len(header):
             raise ValueError(f"row width {len(parts)} != header width {len(header)}: {ln!r}")
-        if not re.fullmatch(r"\d{6}", parts[0]):
-            raise ValueError(f"expected a YYYYMM date, got {parts[0]!r}")
+        if not re.fullmatch(r"\d{6}", parts[0]) or not 1 <= int(parts[0][4:6]) <= 12:
+            raise ValueError(f"expected a valid YYYYMM date, got {parts[0]!r}")
         dates.append(parts[0])
         for c, tok in zip(cols, parts[1:], strict=True):
             raw = Fraction(tok)
@@ -1850,26 +1890,34 @@ class KenFrenchAuditSummary:
             abss = [d.abs_diff.to_float() for d in items if d.abs_diff.is_defined]
             rels_sorted = sorted(rels)
             n = len(rels_sorted)
-            med = (
-                rels_sorted[n // 2]
-                if n % 2 == 1
-                else 0.5 * (rels_sorted[n // 2 - 1] + rels_sorted[n // 2])
-            )
+            med: float | None
+            if n == 0:
+                med = None
+            elif n % 2 == 1:
+                med = rels_sorted[n // 2]
+            else:
+                med = 0.5 * (rels_sorted[n // 2 - 1] + rels_sorted[n // 2])
             conv_stats[conv] = {
                 "metric": items[0].metric,
                 "reference_label": items[0].reference_label,
                 "alternative_label": items[0].alternative_label,
                 "n_portfolios": len(items),
-                "rel_diff_pct_min": min(rels),
+                "rel_diff_pct_min": min(rels_sorted) if rels_sorted else None,
                 "rel_diff_pct_median": med,
-                "rel_diff_pct_max": max(rels),
-                "abs_diff_min": min(abss),
-                "abs_diff_max": max(abss),
+                "rel_diff_pct_max": max(rels_sorted) if rels_sorted else None,
+                "abs_diff_min": min(abss) if abss else None,
+                "abs_diff_max": max(abss) if abss else None,
             }
 
         drifts = [audit.float_drift for _, audit in self.results]
-        max_ulp = max(drifts, key=lambda x: abs(x.ulp_distance))
-        max_dollar = max(drifts, key=lambda x: abs(x.dollar_drift_per_million))
+        ulps = [abs(x.ulp_distance) for x in drifts if x.ulp_distance is not None]
+        rel_errs = [abs(_safe_float(x.rel_error)) for x in drifts if x.rel_error is not None]
+        dollars = [
+            abs(_safe_float(x.dollar_drift_per_million))
+            for x in drifts
+            if x.dollar_drift_per_million is not None
+        ]
+        exact_wealths = [_safe_float(x.exact_wealth) for x in drifts]
         return {
             "start_month": self.start_month,
             "end_month": self.end_month,
@@ -1889,10 +1937,10 @@ class KenFrenchAuditSummary:
             },
             "conventions": conv_stats,
             "float64_drift_summary": {
-                "max_abs_ulp": abs(max_ulp.ulp_distance),
-                "max_abs_rel_error": max(abs(float(x.rel_error)) for x in drifts),
-                "max_abs_dollar_drift_per_million": abs(float(max_dollar.dollar_drift_per_million)),
-                "max_exact_wealth": max(float(x.exact_wealth) for x in drifts),
+                "max_abs_ulp": max(ulps) if ulps else None,
+                "max_abs_rel_error": max(rel_errs) if rel_errs else None,
+                "max_abs_dollar_drift_per_million": max(dollars) if dollars else None,
+                "max_exact_wealth": max(exact_wealths) if exact_wealths else None,
             },
         }
 
@@ -2013,12 +2061,16 @@ def write_ken_french_audit(
             {
                 "dataset": ds_name,
                 "portfolio": audit.name,
-                "exact_wealth": float(d.exact_wealth),
+                "exact_wealth": _safe_float(d.exact_wealth),
                 "float64_wealth": d.float64_wealth,
-                "abs_error": float(d.abs_error),
-                "rel_error": float(d.rel_error),
+                "abs_error": _safe_float(d.abs_error) if d.abs_error is not None else math.nan,
+                "rel_error": _safe_float(d.rel_error) if d.rel_error is not None else math.nan,
                 "ulp_distance": d.ulp_distance,
-                "dollar_drift_per_million": float(d.dollar_drift_per_million),
+                "dollar_drift_per_million": (
+                    _safe_float(d.dollar_drift_per_million)
+                    if d.dollar_drift_per_million is not None
+                    else math.nan
+                ),
             }
         )
     drift_path.write_text(drift_buf.getvalue(), encoding="utf-8")
@@ -2240,9 +2292,13 @@ def plot_convention_audit(
     xs_w: list[float] = []
     ys_ulp: list[int] = []
     for ds in ("ff25", "ind10", "ff3"):
-        sub = [audit for d_name, audit in summary.results if d_name == ds]
-        w_vals = [float(a.float_drift.exact_wealth) for a in sub]
-        ulps = [a.float_drift.ulp_distance for a in sub]
+        sub = [
+            audit
+            for d_name, audit in summary.results
+            if d_name == ds and audit.float_drift.ulp_distance is not None
+        ]
+        w_vals = [_safe_float(a.float_drift.exact_wealth) for a in sub]
+        ulps = [a.float_drift.ulp_distance for a in sub if a.float_drift.ulp_distance is not None]
         xs_w.extend(w_vals)
         ys_ulp.extend(ulps)
         ax_c.scatter(
@@ -2256,8 +2312,9 @@ def plot_convention_audit(
             zorder=4,
         )
     ax_c.set_xscale("log")
-    ulp_pad = max(12, int(0.18 * (max(ys_ulp) - min(ys_ulp) + 1)))
-    ax_c.set_ylim(min(ys_ulp) - ulp_pad, max(ys_ulp) + ulp_pad)
+    if ys_ulp:
+        ulp_pad = max(12, int(0.18 * (max(ys_ulp) - min(ys_ulp) + 1)))
+        ax_c.set_ylim(min(ys_ulp) - ulp_pad, max(ys_ulp) + ulp_pad)
     ax_c.set_xlabel(
         "Exact terminal wealth multiple ($W_T / W_0$, log scale)", fontsize=8.8, color=c_ink
     )
@@ -2271,20 +2328,29 @@ def plot_convention_audit(
         pad=8,
     )
     # Annotate worst absolute ULP portfolio cleanly
-    _, worst_audit = max(summary.results, key=lambda pair: abs(pair[1].float_drift.ulp_distance))
-    w_x = float(worst_audit.float_drift.exact_wealth)
-    w_y = worst_audit.float_drift.ulp_distance
-    offset_y = -18 if w_y > 0 else 14
-    ax_c.annotate(
-        f"{worst_audit.name}: {w_y:+d} ULPs",
-        xy=(w_x, w_y),
-        xytext=(-12, offset_y),
-        textcoords="offset points",
-        ha="right",
-        fontsize=7.9,
-        color=c_ink,
-        arrowprops={"arrowstyle": "->", "color": c_muted, "lw": 0.9},
-    )
+    finite_ulp_pairs = [
+        (d_name, audit)
+        for d_name, audit in summary.results
+        if audit.float_drift.ulp_distance is not None
+    ]
+    if finite_ulp_pairs:
+        _, worst_audit = max(
+            finite_ulp_pairs,
+            key=lambda pair: abs(pair[1].float_drift.ulp_distance or 0),
+        )
+        w_x = _safe_float(worst_audit.float_drift.exact_wealth)
+        w_y = worst_audit.float_drift.ulp_distance or 0
+        offset_y = -18 if w_y > 0 else 14
+        ax_c.annotate(
+            f"{worst_audit.name}: {w_y:+d} ULPs",
+            xy=(w_x, w_y),
+            xytext=(-12, offset_y),
+            textcoords="offset points",
+            ha="right",
+            fontsize=7.9,
+            color=c_ink,
+            arrowprops={"arrowstyle": "->", "color": c_muted, "lw": 0.9},
+        )
 
     # Shared figure title, subtitle, and legend
     vintage_str = ""

@@ -30,8 +30,8 @@ What the benchmark found in plain English:
 - **Unstated formula conventions distort results far more than floating-point rounding.**
   Across 100 years of Ken French equity portfolios, silent implementation choices (block
   trimming, tie ranking, drawdown or Sortino definitions) move reported metrics and
-  overfitting estimates by 6% to over 300%, while floating-point rounding drifts by less
-  than a thousandth of a cent per million dollars.
+  overfitting estimates by 6% to over 300%, while floating-point rounding drifts by at most
+  about a cent ($0.0105) per million dollars invested.
 
 <details>
 <summary>Key terms (plain English)</summary>
@@ -101,7 +101,7 @@ Key takeaways and honest caveats:
   published levels (1%, 5%, 10%: all 18/18 HAC, HACPW, Boot-IID, and $b = 4$ Boot-TS entries
   agree). In the DSR experiment
   ([dsr_fwer.png](results/mc-quick/dsr_fwer.png)), DSR with the true $N$ is very conservative
-  (0–3.2% FWER), undeflated PSR reaches 96–100% FWER at $N = 1{,}000$, and Holm over per-trial
+  (0–3.2% FWER), undeflated PSR reaches 96–100% FWER at $N = 1{,}000$ ($\rho \le 0.3$), and Holm over per-trial
   PSR(0) p-values exceeds 5% under fat tails ($t_5$, up to 9.9% at $N = 1{,}000$, $T = 250$).
 - **1/N portfolio study (Ken French data, 1973–2026, vintage `202610`).** No allocation rule's
   Sharpe ratio differs from 1/N at 5% after Romano–Wolf adjustment across the eight

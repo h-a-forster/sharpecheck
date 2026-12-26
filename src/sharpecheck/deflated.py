@@ -20,7 +20,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 from scipy import integrate, special, stats
 
-from sharpecheck._validation import as_float_2d, check_level, corrected_mean, zero_variance
+from sharpecheck._validation import as_float_2d, check_level, corrected_mean
 from sharpecheck.results import TestResult
 from sharpecheck.single import psr, sr_variance
 
@@ -40,8 +40,8 @@ def max_normal_moments(n: float) -> tuple[float, float]:
 
     ``n`` may be non-integer (``n phi(z) Phi(z)^(n-1)`` is still a density).
     """
-    if not n >= 1:
-        raise ValueError(f"n must be >= 1, got {n}")
+    if not (math.isfinite(n) and n >= 1):
+        raise ValueError(f"n must be finite and >= 1, got {n}")
     if n == 1:
         return 0.0, 1.0
 
@@ -74,10 +74,10 @@ def expected_max_sr(
     construction). ``n_trials = 1`` gives 0.
     """
     _check_rho(rho)
-    if not n_trials >= 1:
-        raise ValueError(f"n_trials must be >= 1, got {n_trials}")
-    if not var_sr >= 0:
-        raise ValueError(f"var_sr must be non-negative, got {var_sr}")
+    if not (math.isfinite(n_trials) and n_trials >= 1):
+        raise ValueError(f"n_trials must be finite and >= 1, got {n_trials}")
+    if not (math.isfinite(var_sr) and var_sr >= 0):
+        raise ValueError(f"var_sr must be finite and non-negative, got {var_sr}")
     if method not in ("gumbel", "exact"):
         raise ValueError(f"method must be 'gumbel' or 'exact', got {method!r}")
     if n_trials == 1:
@@ -85,7 +85,9 @@ def expected_max_sr(
     if method == "gumbel":
         z1 = stats.norm.isf(1.0 / n_trials)
         z2 = stats.norm.isf(1.0 / (n_trials * math.e))
-        e = float((1 - EULER_GAMMA) * z1 + EULER_GAMMA * z2)
+        # Clamp at 0 for non-integer n_trials in (1, ~1.335) where the asymptotic Gumbel
+        # formula dips negative (e.g. implied_trials under high correlation).
+        e = max(0.0, float((1 - EULER_GAMMA) * z1 + EULER_GAMMA * z2))
     else:
         e = max_normal_moments(float(n_trials))[0]
     return math.sqrt(var_sr) * math.sqrt(1 - rho) * e
@@ -94,8 +96,8 @@ def expected_max_sr(
 def var_max_sr(n_trials: float, var_sr: float, *, rho: float = 0.0) -> float:
     """Variance of the maximum of ``n_trials`` trial SRs (exact, equicorrelated normal)."""
     _check_rho(rho)
-    if not var_sr >= 0:
-        raise ValueError(f"var_sr must be non-negative, got {var_sr}")
+    if not (math.isfinite(var_sr) and var_sr >= 0):
+        raise ValueError(f"var_sr must be finite and non-negative, got {var_sr}")
     return float(var_sr * (rho + (1 - rho) * max_normal_moments(float(n_trials))[1]))
 
 
@@ -104,9 +106,12 @@ def implied_trials(n_trials: int, avg_corr: float) -> float:
 
     ``avg_corr`` is clipped to [0, 1]; the result is at least 1.
     """
-    if n_trials < 1:
+    if isinstance(n_trials, bool) or n_trials < 1:
         raise ValueError(f"n_trials must be >= 1, got {n_trials}")
-    r = min(max(float(avg_corr), 0.0), 1.0)
+    ac = float(avg_corr)
+    if not math.isfinite(ac):
+        raise ValueError(f"avg_corr must be finite, got {avg_corr}")
+    r = min(max(ac, 0.0), 1.0)
     return max(1.0, r + (1 - r) * n_trials)
 
 
@@ -142,10 +147,13 @@ def dsr_test(
     t, n = x.shape
     mu = corrected_mean(x, axis=0)
     d = x - mu
-    m2 = np.mean(d * d, axis=0)
-    if np.any(zero_variance(m2, mu)):
+    scale = np.max(np.abs(d), axis=0)
+    safe_scale = np.where(scale > 0.0, scale, 1.0)
+    ds = d / safe_scale
+    sd = scale * np.sqrt(np.mean(ds * ds, axis=0))
+    if np.any(~(sd > 1e-14 * np.abs(mu))):
         return TestResult("dsr", math.nan, math.nan, t, "greater", {"reason": "zero variance"})
-    srs = mu / np.sqrt(m2)
+    srs = mu / sd
     k = int(np.argmax(srs))
     nt = float(n if n_trials is None else n_trials)
     if var_sr is None:
@@ -154,10 +162,12 @@ def dsr_test(
         vs = float(np.var(srs, ddof=1))
     else:
         vs = float(var_sr)
-    g3 = float(np.mean(d[:, k] ** 3) / m2[k] ** 1.5)
-    g4 = float(np.mean(d[:, k] ** 4) / m2[k] ** 2)
+    zk = d[:, k] / sd[k]
+    zk2 = zk * zk
+    g3 = float(np.mean(zk2 * zk))
+    g4 = float(np.mean(zk2 * zk2))
     sr0 = expected_max_sr(nt, vs, method=emax_method)
-    p = psr(float(srs[k]), sr0, t, g3, g4, variance_at="observed")
+    v = sr_variance(float(srs[k]), t - 1, g3, g4)
     det: dict[str, Any] = {
         "best": k,
         "sr_best": float(srs[k]),
@@ -165,10 +175,11 @@ def dsr_test(
         "n_trials": nt,
         "var_sr": vs,
     }
-    if math.isnan(p):
+    if not v > 0:
         det["reason"] = "non-positive variance term"
         return TestResult("dsr", math.nan, math.nan, t, "greater", det)
-    return TestResult("dsr", p, 1.0 - p, t, "greater", det)
+    z = (float(srs[k]) - sr0) / math.sqrt(v)
+    return TestResult("dsr", float(stats.norm.cdf(z)), float(stats.norm.sf(z)), t, "greater", det)
 
 
 def pfdr(p_h1: float, alpha: float, beta: float) -> float:

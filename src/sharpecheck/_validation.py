@@ -14,7 +14,11 @@ def zero_variance(var: ArrayLike, mean: ArrayLike) -> NDArray[np.bool_]:
     A constant series has a variance of order ``(eps * mean)^2``, not exactly 0. Its Sharpe
     ratio is undefined, not huge. ``var`` must be computed from demeaned values.
     """
-    return ~(np.asarray(var) > (1e-14 * np.abs(mean)) ** 2)
+    v = np.asarray(var, dtype=np.float64)
+    m = np.asarray(mean, dtype=np.float64)
+    with np.errstate(invalid="ignore"):
+        sd = np.sqrt(np.where(v > 0.0, v, 0.0))
+        return np.asarray(~((v > 0.0) & (sd > 1e-14 * np.abs(m))), dtype=np.bool_)
 
 
 def corrected_mean(a: FloatArray, axis: int) -> FloatArray:
@@ -41,13 +45,15 @@ def as_float_1d(x: ArrayLike, name: str, min_len: int = 2) -> FloatArray:
     return a
 
 
-def as_float_2d(x: ArrayLike, name: str, min_rows: int = 2) -> FloatArray:
+def as_float_2d(x: ArrayLike, name: str, min_rows: int = 2, min_cols: int = 1) -> FloatArray:
     """Return ``x`` as a finite 2-D float64 array (T x k) with >= ``min_rows`` rows or raise."""
     a = np.asarray(x, dtype=np.float64)
     if a.ndim != 2:
         raise ValueError(f"{name} must be 2-D (T x k), got shape {a.shape}")
     if a.shape[0] < min_rows:
         raise ValueError(f"{name} needs at least {min_rows} rows, got {a.shape[0]}")
+    if a.shape[1] < min_cols:
+        raise ValueError(f"{name} needs at least {min_cols} columns, got {a.shape[1]}")
     if not np.all(np.isfinite(a)):
         raise ValueError(f"{name} contains NaN or infinite values")
     return a

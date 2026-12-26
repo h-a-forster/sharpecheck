@@ -24,12 +24,18 @@ from sharpecheck._validation import FloatArray, as_float_1d, check_level, zero_v
 from sharpecheck.results import TestResult
 
 
-def _pair(x1: ArrayLike, x2: ArrayLike, min_len: int = 4) -> tuple[FloatArray, FloatArray]:
+def _pair(x1: ArrayLike, x2: ArrayLike, min_len: int = 5) -> tuple[FloatArray, FloatArray]:
     a = as_float_1d(x1, "x1", min_len=min_len)
     b = as_float_1d(x2, "x2", min_len=min_len)
     if a.size != b.size:
         raise ValueError(f"x1 and x2 must have equal length, got {a.size} and {b.size}")
     return a, b
+
+
+def _is_positive_rescaling(z1: FloatArray, z2: FloatArray, sr1: float, sr2: float) -> bool:
+    """True when x2 == c * x1 (c > 0) up to floating-point rounding."""
+    one_minus_rho = 0.5 * float(np.mean((z1 - z2) ** 2))
+    return one_minus_rho <= 1e-24 and abs(sr1 - sr2) <= 1e-12 * (1.0 + abs(sr1) + abs(sr2))
 
 
 def jkm_variance(sr1: float, sr2: float, rho: float, nobs: float) -> float:
@@ -45,15 +51,24 @@ def jkm_test(x1: ArrayLike, x2: ArrayLike) -> TestResult:
     """
     a, b = _pair(x1, x2, 2)
     t = a.size
-    sa, sb = a.std(), b.std()
-    if zero_variance(sa * sa, a.mean()) or zero_variance(sb * sb, b.mean()):
+    ma, mb = float(a.mean()), float(b.mean())
+    da, db = a - ma, b - mb
+    va, vb = float(np.mean(da * da)), float(np.mean(db * db))
+    if zero_variance(va, ma) or zero_variance(vb, mb):
         return TestResult("jkm", math.nan, math.nan, t, details={"reason": "zero variance"})
-    sr1, sr2 = a.mean() / sa, b.mean() / sb
-    rho = float(np.mean((a - a.mean()) * (b - b.mean())) / (sa * sb))
-    var = jkm_variance(float(sr1), float(sr2), rho, t)
+    sa, sb = math.sqrt(va), math.sqrt(vb)
+    sr1, sr2 = ma / sa, mb / sb
+    z1, z2 = da / sa, db / sb
+    one_minus_rho = 0.5 * float(np.mean((z1 - z2) ** 2))
+    rho = max(-1.0, min(1.0, 1.0 - one_minus_rho))
+    var = (
+        2.0 * one_minus_rho
+        + 0.5 * ((sr1 - sr2) ** 2 + 2.0 * sr1 * sr2 * one_minus_rho * (2.0 - one_minus_rho))
+    ) / t
     delta = float(sr1 - sr2)
     det: dict[str, Any] = {"delta": delta, "sr1": float(sr1), "sr2": float(sr2), "rho": rho}
-    if not var > 0:
+    scale = (2.0 + 0.5 * (sr1**2 + sr2**2)) / t
+    if not (var > 1e-24 * scale) or _is_positive_rescaling(z1, z2, sr1, sr2):
         det["reason"] = "non-positive variance (perfectly correlated series)"
         return TestResult("jkm", math.nan, math.nan, t, details=det)
     se = math.sqrt(var)
@@ -69,22 +84,32 @@ def lw_hac_se(x1: ArrayLike, x2: ArrayLike, *, prewhiten: bool = True) -> tuple[
     """
     from sharpecheck.hac import long_run_cov
 
-    a, b = _pair(x1, x2)
+    a, b = _pair(x1, x2, min_len=5)
     t = a.size
-    m1, m2 = a.mean(), b.mean()
-    g1, g2 = np.mean(a * a), np.mean(b * b)
-    v1, v2 = np.mean((a - m1) ** 2), np.mean((b - m2) ** 2)
+    m1, m2 = float(a.mean()), float(b.mean())
+    g1, g2 = float(np.mean(a * a)), float(np.mean(b * b))
+    d1, d2 = a - m1, b - m2
+    v1, v2 = float(np.mean(d1 * d1)), float(np.mean(d2 * d2))
     if zero_variance(v1, m1) or zero_variance(v2, m2):
         return math.nan, math.nan
-    delta = float(m1 / math.sqrt(v1) - m2 / math.sqrt(v2))
+    s1, s2 = math.sqrt(v1), math.sqrt(v2)
+    sr1, sr2 = m1 / s1, m2 / s2
+    delta = float(sr1 - sr2)
+    if _is_positive_rescaling(d1 / s1, d2 / s2, sr1, sr2):
+        return delta, math.nan
     grad = np.array([g1 / v1**1.5, -g2 / v2**1.5, -m1 / (2 * v1**1.5), m2 / (2 * v2**1.5)])
-    y = np.column_stack([a - m1, b - m2, a * a - g1, b * b - g2])
+    y = np.column_stack([d1, d2, a * a - g1, b * b - g2])
     try:
         psi = long_run_cov(y, "qs", prewhiten=prewhiten, dof_adjust=4)
     except np.linalg.LinAlgError:
         return delta, math.nan
     q = float(grad @ psi @ grad)
-    if not (math.isfinite(q) and q > 0):
+    g_1 = np.array([grad[0], grad[2]])
+    g_2 = np.array([grad[1], grad[3]])
+    q_scale = float(
+        g_1 @ psi[np.ix_([0, 2], [0, 2])] @ g_1 + g_2 @ psi[np.ix_([1, 3], [1, 3])] @ g_2
+    )
+    if not (math.isfinite(q) and q > 0 and q > 1e-24 * max(q_scale, 0.0)):
         return delta, math.nan
     return delta, math.sqrt(q / t)
 
@@ -122,7 +147,10 @@ def lw_boot_test(
     from sharpecheck.bootstrap import default_block, studentized_diff_boot
 
     check_level(level)
-    a, b = _pair(x1, x2)
+    if block is not None and (isinstance(block, bool) or not isinstance(block, (int, np.integer))):
+        raise ValueError(f"block must be an integer, got {block!r}")
+    min_len = 4 if block is not None and int(block) == 1 else 5
+    a, b = _pair(x1, x2, min_len=min_len)
     t = a.size
     blk = default_block(t) if block is None else int(block)
     # studentized_diff_boot computes SR_j - SR_0; put x2 in column 0.

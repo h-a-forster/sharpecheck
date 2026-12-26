@@ -200,3 +200,60 @@ def test_model_confidence_set_runs() -> None:
     out = model_confidence_set(losses, size=0.1, reps=200, seed=1)
     assert 2 in out["excluded"]
     assert set(out["included"]) | set(out["excluded"]) == {0, 1, 2}
+
+
+def test_deflated_and_multiple_hardening_edge_cases() -> None:
+    # Gumbel E[max] never turns negative for fractional n_trials in (1, 1.335)
+    n_eff = implied_trials(10, 0.99)
+    assert expected_max_sr(n_eff, 1.0, method="gumbel") >= 0.0
+    assert expected_max_sr(1.0001, 1.0, method="gumbel") == 0.0
+
+    # implied_trials rejects NaN/Inf and bool
+    for bad in (math.nan, math.inf, -math.inf):
+        with pytest.raises(ValueError, match="avg_corr"):
+            implied_trials(100, bad)
+    with pytest.raises(ValueError):
+        implied_trials(True, 0.1)  # type: ignore[arg-type]
+
+    # max_normal_moments / expected_max_sr / var_max_sr reject inf
+    with pytest.raises(ValueError):
+        max_normal_moments(math.inf)
+    with pytest.raises(ValueError):
+        expected_max_sr(math.inf, 1.0, method="exact")
+    with pytest.raises(ValueError):
+        expected_max_sr(math.inf, 1.0, method="gumbel")
+    with pytest.raises(ValueError):
+        var_max_sr(10, math.inf)
+
+    # dsr_test rejects 0-column matrix and handles extreme scale + tiny tail p-values
+    with pytest.raises(ValueError, match="columns"):
+        dsr_test(np.empty((10, 0)))
+    rng = np.random.default_rng(9)
+    panel = rng.standard_normal((60, 4)) + np.array([0.0, 0.1, 0.2, 0.5])
+    r0 = dsr_test(panel)
+    r_tiny = dsr_test(panel * 1e-100)
+    r_huge = dsr_test(panel * 1e80)
+    assert r_tiny.statistic == pytest.approx(r0.statistic, rel=1e-12)
+    assert r_huge.statistic == pytest.approx(r0.statistic, rel=1e-12)
+    strong = np.column_stack([rng.standard_normal(100) * 0.01 + 1.0, rng.standard_normal(100)])
+    assert dsr_test(strong).pvalue > 0.0
+
+    # romano_wolf treats +/-inf in t_star as exceeding finite |t_obs| and rejects all-NaN cols
+    assert romano_wolf([1.0, 2.0], np.full((99, 2), math.inf)) == pytest.approx([1.0, 1.0])
+    assert romano_wolf([1.0, 2.0], np.full((99, 2), -math.inf)) == pytest.approx([1.0, 1.0])
+    with pytest.raises(ValueError, match="all NaN"):
+        romano_wolf([1.0, 2.0], np.column_stack([np.full(10, np.nan), np.ones(10)]))
+
+    # model_confidence_set validates arguments and rejects identical/constant-diff columns
+    valid = rng.uniform(0, 1, (50, 3))
+    with pytest.raises(ValueError):
+        model_confidence_set(valid, size=1.5, reps=10, seed=0)
+    with pytest.raises(ValueError):
+        model_confidence_set(valid, block=0, reps=10, seed=0)
+    with pytest.raises(ValueError):
+        model_confidence_set(valid, reps=0, seed=0)
+    with pytest.raises(ValueError):
+        model_confidence_set(np.ones((50, 3)), reps=10, seed=0)
+    dup = np.column_stack([valid[:, 0], valid[:, 0] + 0.5, valid[:, 2]])
+    with pytest.raises(ValueError, match="constant-difference"):
+        model_confidence_set(dup, reps=10, seed=0)

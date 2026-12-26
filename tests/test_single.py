@@ -307,3 +307,84 @@ def test_exact_nct_coverage_normal_t60() -> None:
         x = sr + rng.standard_normal(nobs)
         hits += sharpe_ci(x, "exact_nct").covers(sr)
     assert abs(hits / reps - 0.95) <= 0.01
+
+
+def test_moments_strided_constant_and_extreme_scales() -> None:
+    arr_f = np.asfortranarray(np.full((2, 1000), 0.1, dtype=np.float64))
+    bm = batch_moments(arr_f)
+    assert np.all(np.isnan(bm["sr"]))
+    assert np.all(bm["sd"] == 0.0)
+    with pytest.raises(ValueError, match="NaN or infinite"):
+        batch_moments(np.array([[1.0, np.nan, 2.0], [1.0, 2.0, 3.0]]))
+
+    base = np.array([1.0, 2.0, 3.0, 5.0])
+    m0 = sample_moments(base)
+    for scale in (1e-100, 1e80, 1e200):
+        ms = sample_moments(base * scale)
+        assert ms.sr == pytest.approx(m0.sr, rel=1e-12)
+        assert ms.g3 == pytest.approx(m0.g3, rel=1e-12)
+        assert ms.g4 == pytest.approx(m0.g4, rel=1e-12)
+        assert ms.rho1 == pytest.approx(m0.rho1, rel=1e-12)
+        bms = batch_moments(np.vstack([base * scale, -base * scale]))
+        assert bms["sr"][0] == pytest.approx(m0.sr, rel=1e-12)
+        assert bms["g4"][0] == pytest.approx(m0.g4, rel=1e-12)
+
+
+def test_single_hardening_edge_cases() -> None:
+    # nct_cdf propagates NaN and rejects df <= 0 or bool
+    assert math.isnan(float(single.nct_cdf(math.nan, 10, 0.0)))
+    assert math.isnan(float(single.nct_cdf(0.0, 10, math.nan)))
+    with pytest.raises(ValueError, match="df"):
+        single.nct_cdf(0.0, 0, -1.0)
+    with pytest.raises(ValueError, match="df"):
+        single.nct_cdf(0.0, -5, -1.0)
+    with pytest.raises(ValueError, match="tstat"):
+        nct_interval(math.nan, 10)
+    with pytest.raises(ValueError, match="nobs"):
+        sr_variance(0.1, math.inf)
+
+    # min_track_record_length validates unconditionally and handles alpha >= 0.5
+    with pytest.raises(ValueError):
+        min_track_record_length(0.0, 0.1, rho=99.0)
+    with pytest.raises(ValueError):
+        min_track_record_length(0.0, 0.1, variance_at="bogus")  # type: ignore[arg-type]
+    assert min_track_record_length(0.5, 0.0, alpha=0.95, variance_at="observed") == 1.0
+    assert min_track_record_length(0.5, 0.0, alpha=0.95, variance_at="null") == 0.0
+    assert min_track_record_length(0.5, 0.0, alpha=0.5, variance_at="observed") == 1.0
+    assert min_track_record_length(0.0, 0.5, alpha=0.95) == math.inf
+    assert math.isnan(min_track_record_length(math.nan, 0.0, alpha=0.6, variance_at="null"))
+    assert math.isnan(min_track_record_length(0.5, math.nan, alpha=0.6, variance_at="observed"))
+
+    # annualize stays positive and finite near rho = -1 and tiny negative rho, rejecting non-int
+    for q in (2, 12, 252, 253, 1000):
+        val = annualize(0.1, q, rho=-1.0 + 1e-15)
+        assert math.isfinite(val) and val > 0.0
+    for tiny_neg in (-1e-17, -1e-20, -1e-300):
+        assert annualize(0.1, 12, rho=tiny_neg) == pytest.approx(0.1 * math.sqrt(12), rel=1e-15)
+    with pytest.raises(ValueError):
+        annualize(0.1, 12.9)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        annualize(0.1, True)  # type: ignore[arg-type]
+
+    # Validation still fires on constant series
+    const = np.full(10, 0.01)
+    with pytest.raises(ValueError):
+        psr_test(const, rho=99.0)
+    with pytest.raises(ValueError):
+        psr_test(const, variance_at="bogus")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        sharpe_ci(const, "hac", kernel="bogus")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        sharpe_ci(const, "boot_ts", block=-1)
+
+    # Extreme tail probabilities use sf() instead of 1 - cdf() underflowing to 0.0
+    strong = np.array([1.0, 1.01, 0.99, 1.02, 0.98] * 20)
+    res = psr_test(strong)
+    assert res.pvalue > 0.0
+    assert power(0.5, -5.0, 100) > 0.0
+
+    # boot_interval validates level and side
+    with pytest.raises(ValueError):
+        single.boot_interval("boot_ts", 0.1, 0.05, np.array([-1.0, 1.0]), 50, 0.95, "bad")
+    with pytest.raises(ValueError):
+        single.boot_interval("boot_ts", 0.1, 0.05, np.array([-1.0, 1.0]), 50, 1.5, "two-sided")

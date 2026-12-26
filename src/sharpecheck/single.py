@@ -74,8 +74,8 @@ def sr_variance(
     formula. ``g4`` is the non-excess kurtosis. Requires ``-1 < rho < 1``. Returns
     ``V(SR, g3, g4, rho) / nobs``.
     """
-    if not nobs > 0:
-        raise ValueError(f"nobs must be positive, got {nobs}")
+    if not (math.isfinite(nobs) and nobs > 0):
+        raise ValueError(f"nobs must be finite and positive, got {nobs}")
     a, b, c = variance_terms(rho)
     return (a - b * g3 * sr + c * (g4 - 1) / 4 * sr**2) / nobs
 
@@ -95,6 +95,8 @@ def _normal_interval(
     details: dict[str, Any] | None = None,
 ) -> SharpeInterval:
     det = dict(details or {})
+    check_level(level)
+    _check_side(side)
     if not (math.isfinite(se) and se > 0) or not math.isfinite(est):
         det.setdefault("reason", "standard error undefined (non-positive or non-finite)")
         return SharpeInterval(method, est, math.nan, math.nan, level, math.nan, nobs, det)
@@ -112,16 +114,19 @@ def nct_cdf(tstat: ArrayLike, df: int, delta: ArrayLike) -> FloatArray:
     CDF. Such entries are recomputed by the reflection ``cdf(t, df, d) = sf(-t, df, -d)``,
     and any entry still not finite is set to its limit (1 where ``d < t``, else 0).
     """
+    if isinstance(df, bool) or not (math.isfinite(df) and df > 0):
+        raise ValueError(f"df must be positive, got {df}")
     t = np.asarray(tstat, dtype=np.float64)
     d = np.asarray(delta, dtype=np.float64)
     t, d = np.broadcast_arrays(t, d)
+    finite_in = np.isfinite(t) & np.isfinite(d)
     with np.errstate(invalid="ignore", over="ignore", divide="ignore"):
         c = np.asarray(stats.nct.cdf(t, df, d), dtype=np.float64)
-        bad = ~np.isfinite(c)
+        bad = finite_in & ~np.isfinite(c)
         if bad.any():
             c = c.copy()
             c[bad] = stats.nct.sf(-t[bad], df, -d[bad])
-            bad = ~np.isfinite(c)
+            bad = finite_in & ~np.isfinite(c)
             if bad.any():
                 c[bad] = np.where(d[bad] < t[bad], 1.0, 0.0)
     return np.clip(c, 0.0, 1.0)
@@ -166,7 +171,9 @@ def nct_interval(
     """
     check_level(level)
     _check_side(side)
-    if nobs < 2:
+    if not math.isfinite(tstat):
+        raise ValueError(f"tstat must be finite, got {tstat}")
+    if isinstance(nobs, bool) or nobs < 2:
         raise ValueError(f"nobs must be >= 2, got {nobs}")
     df = nobs - 1
     rt = math.sqrt(nobs)
@@ -215,8 +222,18 @@ def hac_se(
     is ``nan`` with ``details["reason"]`` when the long-run variance is not positive or
     the variance is zero.
     """
-    from sharpecheck.hac import long_run_cov
+    from sharpecheck.hac import BANDWIDTH_RULES, _check_kernel, long_run_cov
 
+    _check_kernel(kernel)
+    if isinstance(bandwidth, str):
+        if bandwidth not in BANDWIDTH_RULES:
+            raise ValueError(
+                f"bandwidth must be a positive float or one of {BANDWIDTH_RULES}, got {bandwidth!r}"
+            )
+    elif bandwidth is not None and (
+        isinstance(bandwidth, bool) or not (math.isfinite(bandwidth) and bandwidth > 0)
+    ):
+        raise ValueError(f"bandwidth must be positive and finite, got {bandwidth}")
     a = as_float_1d(x, "x", min_len=4)
     t = a.size
     mu = float(a.mean())
@@ -262,8 +279,29 @@ def sharpe_ci(
     if method not in METHODS:
         raise ValueError(f"unknown method {method!r}; choose from {METHODS}")
     a = as_float_1d(x, "x", min_len=4 if method in ("hac", "hac_pw", "boot_ts") else 2)
+    t = a.size
+    if method in ("hac", "hac_pw"):
+        from sharpecheck.hac import BANDWIDTH_RULES, _check_kernel
+
+        _check_kernel(kernel)
+        if isinstance(bandwidth, str):
+            if bandwidth not in BANDWIDTH_RULES:
+                raise ValueError(
+                    f"bandwidth must be a positive float or one of {BANDWIDTH_RULES}, "
+                    f"got {bandwidth!r}"
+                )
+        elif bandwidth is not None and (
+            isinstance(bandwidth, bool) or not (math.isfinite(bandwidth) and bandwidth > 0)
+        ):
+            raise ValueError(f"bandwidth must be positive and finite, got {bandwidth}")
+    elif method == "boot_ts":
+        from sharpecheck.bootstrap import _check_block, default_block
+
+        b_chk = default_block(t) if block is None else block
+        _check_block(t, b_chk)
+        if isinstance(n_boot, bool) or not isinstance(n_boot, (int, np.integer)) or n_boot < 1:
+            raise ValueError(f"n_boot must be a positive integer, got {n_boot}")
     m = sample_moments(a)
-    t = m.nobs
     if not math.isfinite(m.sr):
         return SharpeInterval(
             method, math.nan, math.nan, math.nan, level, math.nan, t, {"reason": "zero variance"}
@@ -317,6 +355,8 @@ def boot_interval(
     ``SR_hat - q_level(t*) se`` (percentile-t); upper: ``SR_hat - q_{1-level}(t*) se``.
     """
     det = dict(details or {})
+    check_level(level)
+    _check_side(side)
     if side == "two-sided":
         q = float(np.quantile(np.abs(tstar), level))
         return SharpeInterval(method, sr, sr - q * se, sr + q * se, level, se, nobs, det)
@@ -369,10 +409,17 @@ def psr_test(
     ``rho`` is the AR(1) coefficient used in the variance (0: iid, as in BLdP 2012). The
     statistic is the PSR itself.
     """
+    if variance_at not in ("observed", "null"):
+        raise ValueError(f"variance_at must be 'observed' or 'null', got {variance_at!r}")
+    _check_rho(rho)
     m = sample_moments(x)
     if not math.isfinite(m.sr):
         return TestResult("psr", math.nan, math.nan, m.nobs, "greater", {"reason": "zero variance"})
-    p = psr(m.sr, sr0, m.nobs, m.g3, m.g4, rho=rho, variance_at=variance_at)
+    v = (
+        sr_variance(m.sr, m.nobs - 1, m.g3, m.g4, rho)
+        if variance_at == "observed"
+        else sr_variance(sr0, m.nobs, m.g3, m.g4, rho)
+    )
     det: dict[str, Any] = {
         "sr": m.sr,
         "sr0": sr0,
@@ -380,10 +427,13 @@ def psr_test(
         "g3": m.g3,
         "g4": m.g4,
     }
-    if math.isnan(p):
+    if not v > 0:
         det["reason"] = "non-positive variance term"
         return TestResult("psr", math.nan, math.nan, m.nobs, "greater", det)
-    return TestResult("psr", p, 1.0 - p, m.nobs, "greater", det)
+    z = (m.sr - sr0) / math.sqrt(v)
+    return TestResult(
+        "psr", float(stats.norm.cdf(z)), float(stats.norm.sf(z)), m.nobs, "greater", det
+    )
 
 
 def min_track_record_length(
@@ -399,19 +449,32 @@ def min_track_record_length(
     """MinTRL: observations needed for PSR(sr0) to reach ``1 - alpha`` (DESIGN 4.2.3).
 
     Observed convention (BLdP 2012): ``1 + V(sr) (z / (sr - sr0))^2``; null convention
-    (LZL 2025): ``V(sr0) (z / (sr - sr0))^2``. Returns ``inf`` when ``sr <= sr0``.
+    (LZL 2025): ``V(sr0) (z / (sr - sr0))^2``. Returns ``inf`` when ``sr <= sr0`` and
+    ``alpha < 0.5`` (or when ``sr < sr0``). For ``alpha >= 0.5`` with ``sr >= sr0``, any
+    valid track record already satisfies ``PSR >= 0.5 >= 1 - alpha``, returning ``1.0``
+    (observed) or ``0.0`` (null) when the variance term is positive.
     """
     check_level(alpha, "alpha")
-    if sr <= sr0:
+    _check_rho(rho)
+    if variance_at not in ("observed", "null"):
+        raise ValueError(f"variance_at must be 'observed' or 'null', got {variance_at!r}")
+    if math.isnan(sr) or math.isnan(sr0):
+        return math.nan
+    base = 1.0 if variance_at == "observed" else 0.0
+    if sr < sr0:
         return math.inf
+    if sr == sr0:
+        if alpha < 0.5:
+            return math.inf
+        v = sr_variance(sr if variance_at == "observed" else sr0, 1.0, g3, g4, rho)
+        return base if v > 0 else math.nan
+    v = sr_variance(sr if variance_at == "observed" else sr0, 1.0, g3, g4, rho)
+    if not v > 0:
+        return math.nan
+    if alpha >= 0.5:
+        return base
     z = float(stats.norm.ppf(1 - alpha))
-    if variance_at == "observed":
-        v = sr_variance(sr, 1.0, g3, g4, rho)
-        return 1.0 + v * (z / (sr - sr0)) ** 2 if v > 0 else math.nan
-    if variance_at == "null":
-        v = sr_variance(sr0, 1.0, g3, g4, rho)
-        return v * (z / (sr - sr0)) ** 2 if v > 0 else math.nan
-    raise ValueError(f"variance_at must be 'observed' or 'null', got {variance_at!r}")
+    return base + v * (z / (sr - sr0)) ** 2
 
 
 def critical_sr(
@@ -452,15 +515,30 @@ def power(
     v1 = sr_variance(sr1, nobs, g3, g4, rho)
     if math.isnan(src) or not v1 > 0:
         return math.nan
-    return float(1.0 - stats.norm.cdf((src - sr1) / math.sqrt(v1)))
+    return float(stats.norm.sf((src - sr1) / math.sqrt(v1)))
 
 
 def annualize(sr: float, periods: int, rho: float = 0.0) -> float:
     """Annualize a per-period SR with Lo's (2002) AR(1) factor eta(q); rho=0 gives sqrt(q)."""
+    if isinstance(periods, bool) or not isinstance(periods, (int, np.integer)):
+        raise ValueError(f"periods must be an integer >= 1, got {periods!r}")
     q = int(periods)
     if q < 1:
         raise ValueError(f"periods must be >= 1, got {periods}")
     _check_rho(rho)
-    k = np.arange(1, q, dtype=np.float64)
-    s = float(np.sum((q - k) * rho**k))
-    return sr * q / math.sqrt(q + 2 * s)
+    if rho >= 0.0:
+        k = np.arange(1, q, dtype=np.float64)
+        denom = q + 2.0 * float(np.sum((q - k) * rho**k))
+    else:
+        # Exact closed form: (q (1 - rho^2) - 2 rho (1 - rho^q)) / (1 - rho)^2.
+        # Both numerator terms are strictly positive for rho in (-1, 0), avoiding the
+        # catastrophic cancellation of the alternating sum near rho = -1.
+        eps = 1.0 + rho  # in (0, 1); exact by Sterbenz when rho < -0.5
+        one_minus_rho2 = eps * (1.0 - rho)
+        log_abs_rho = math.log(-rho) if rho >= -0.5 else math.log1p(-eps)
+        if q % 2 == 0:
+            one_minus_rho_q = -math.expm1(q * log_abs_rho)
+        else:
+            one_minus_rho_q = 1.0 + math.exp(q * log_abs_rho)
+        denom = (q * one_minus_rho2 - 2.0 * rho * one_minus_rho_q) / (1.0 - rho) ** 2
+    return sr * q / math.sqrt(denom)

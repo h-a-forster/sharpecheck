@@ -152,13 +152,14 @@ def joint_diff_test(
     idx = circular_block_indices(t, block, n_boot, rng)
     sr_star, h = _projected_block_sums(x[idx], block)
     tstar = np.empty((n_boot, k))
-    for i, (b0, j) in enumerate(pairs):
-        d_star = sr_star[:, j] - sr_star[:, b0]
-        hd = h[:, :, j] - h[:, :, b0]
-        se_star = np.sqrt(np.mean(hd * hd, axis=1) / t)
-        tstar[:, i] = (d_star - delta[i]) / se_star
-    t_obs = delta / se
-    a = np.abs(np.where(np.isfinite(tstar), tstar, 0.0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for i, (b0, j) in enumerate(pairs):
+            d_star = sr_star[:, j] - sr_star[:, b0]
+            hd = h[:, :, j] - h[:, :, b0]
+            se_star = np.sqrt(np.mean(hd * hd, axis=1) / t)
+            tstar[:, i] = (d_star - delta[i]) / se_star
+        t_obs = delta / se
+    a = np.abs(np.where(np.isnan(tstar), 0.0, tstar))
     p_boot = (1 + np.sum(a >= np.abs(t_obs)[None, :], axis=0)) / (n_boot + 1)
     return {
         "delta": delta,
@@ -380,5 +381,9 @@ def build_report(config_path: Path, out_dir: Path | None = None) -> Path:
             d: [r["rule"] for r in mcs_rows if r["dataset"] == d and r["included"]]
             for d in datasets
         }
-    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
+    from sharpecheck.checkpoint import _jsonable
+
+    (out / "summary.json").write_text(
+        json.dumps(_jsonable(summary), indent=2, default=str, allow_nan=False) + "\n"
+    )
     return out

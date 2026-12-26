@@ -308,3 +308,15 @@ out_dir = "{(tmp_path / "run").as_posix()}"
     study.run(cfg_path, workers=1)
     study.build_report(cfg_path, tmp_path / "res2")
     assert (tmp_path / "res2" / "tests.csv").read_text() == (out / "tests.csv").read_text()
+
+
+def test_weights_single_asset_and_lw_shrinkage_bounds() -> None:
+    rng = np.random.default_rng(1)
+    w1 = rng.standard_normal((20, 1))
+    for rule in ("equal", "inverse_vol", "gmv_sample", "gmv_lw", "hrp"):
+        assert weights(rule, w1) == pytest.approx([1.0])  # type: ignore[arg-type]
+
+    # Constant outer-product series must clamp shrinkage delta inside [0, 1]
+    x = np.tile(np.array([[0.7, 1.4], [-0.7, -1.4]]), (15, 1))
+    _, delta = ledoit_wolf_cov(x)
+    assert 0.0 <= delta <= 1.0

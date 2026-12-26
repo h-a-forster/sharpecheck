@@ -614,3 +614,11 @@ def test_pbo_audit_edge_cases_regression(tmp_path: Path) -> None:
     assert run_profile(one_col_nan, "fynance", n_blocks=2).status == "error"
     inf_and_nan = np.array([[1.0, np.inf], [2.0, np.nan], [3.0, 4.0], [5.0, 6.0]])
     assert run_profile(inf_and_nan, "fynance", n_blocks=2).status == "error"
+
+    # 4. logit_rank, paper_panel, and cscv reject NaN/Inf/float-blocks
+    with pytest.raises(ValueError, match="finite"):
+        logit_rank([math.nan, 2.0], 5)
+    with pytest.raises(ValueError, match="finite"):
+        paper_panel(np.random.default_rng(0), 10, 3, math.nan)
+    with pytest.raises(ValueError, match="even integer"):
+        cscv(np.random.default_rng(0).standard_normal((16, 3)), n_blocks=4.0)  # type: ignore[arg-type]

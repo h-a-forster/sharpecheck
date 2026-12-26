@@ -141,9 +141,9 @@ $T = 60$ and 0.128 vs 0.112 at $T = 250$. Under `normal`, both stay in 4.2–7.0
 
 | # | Expectation | Verdict | Evidence |
 |---|---|---|---|
-| 1 | `iid_normal` under-covers for `crash` at SR > 0 and for `ar1-0.2` everywhere | confirmed | `crash` SR = 0.3: 81.6–83.6%; SR = 0.1: 90.5–91.7%; `ar1-0.2`: 88.0–90.1% in all 15 cells |
+| 1 | `iid_normal` under-covers for `crash` at SR > 0 and for `ar1-0.2` everywhere | confirmed | `crash` SR = 0.3: 81.6–82.7%; SR = 0.1: 90.5–91.4%; `ar1-0.2`: 88.2–89.6% in all 15 cells |
 | 2 | `mertens` fixes `t5` and `crash` at large $T$, not `ar1-0.2`; erratic for `t5` at small $T$ | mostly confirmed | `crash` SR = 0.3: 94.4% ($T = 1000$), 95.4% ($2520$); `ar1-0.2` 88–90%; `t5` small $T$ is mildly low (92.6–94.2% at $T = 60$), not erratic |
-| 3 | `ar1` fixes `ar1-0.2` but not `garch-t7` at SR > 0 | confirmed | `ar1-0.2`: 92.6–95.2%; `garch-t7` SR = 0.3: 82.7–88.2% |
+| 3 | `ar1` fixes `ar1-0.2` but not `garch-t7` at SR > 0 | confirmed | `ar1-0.2`: 92.6–95.2%; `garch-t7` SR = 0.3: 82.7–88.5% |
 | 4 | `hac`/`hac_pw` liberal at $T \le 120$, near nominal at $T \ge 1000$; prewhitening helps under `ar1-0.2` | mixed | under `normal` and `t5`, `hac` is near 95% already at $T = 60$; under `garch-t7` and `regime` it remains far below nominal even at $T = 2520$; prewhitening helps under `ar1-0.2` (`hac_pw` 93–95% vs `hac` 92–95%) |
 | 5 | `boot_ts` closest to nominal overall, not exact at $T = 60$ | confirmed | lowest mean absolute deviation (0.021) and fewest flagged cells (26/90, against 33–46/90 at equal $R = 2000$); mildly conservative at $T = 60$ (96.8% under `normal`, SR = 0) |
 | 6 | `exact_nct` exact for `normal`, inherits `iid_normal`'s failures elsewhere | confirmed | `normal`: 94.0–95.4% in all 15 cells; elsewhere within ~1 pp of `iid_normal`; zero fallback bounds (`fallback_bounds` in `coverage.csv`) |
@@ -168,7 +168,7 @@ $S_T \in \{T^{1/3}, T^{1/2}, 2T^{1/2}\}$, and `boot_ts` across block sizes
 $b \in \{T^{1/3}, 2T^{1/3}, T^{1/2}, 2T^{1/2}\}$ using both the default prewhitened Andrews
 HAC SE (`boot_ts_hacse`) and a matched Götze–Künsch block-sum SE (`boot_ts_blockse`).
 
-At $T = 2{,}520$, SR = 0.3 (95% Wilson half-width ~1.4–2.1 pp):
+At $T = 2{,}520$, SR = 0.3 (95% Wilson half-width ~1.4–2.2 pp):
 
 | Variant | `garch-t7` cov (mean SE / emp SD) | `regime` cov (mean SE / emp SD) | `ar1-0.2` control |
 |---|---|---|---|
@@ -241,7 +241,7 @@ the eight misses are conservative fixed-block $b = 6$ Boot-TS, and two are $t_6$
 `t6-var`). Every qualitative finding of LW (2008) reproduces:
 
 - JKM is severely liberal under fat tails and serial correlation (12.5% for $t_6$-VAR).
-- HAC and HACPW are mildly liberal at $T = 120$ (6.1–7.6%).
+- HAC and HACPW are mildly liberal at $T = 120$ (5.4–7.6%, or 6.1–7.6% outside Normal-IID).
 - The studentized circular block bootstrap is the only test close to or below nominal in every
   DGP.
 

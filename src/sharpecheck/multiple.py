@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
-from sharpecheck._validation import FloatArray
+from sharpecheck._validation import FloatArray, as_float_2d, check_level, zero_variance
 
 
 def _pvals(pvalues: ArrayLike) -> FloatArray:
@@ -60,7 +60,8 @@ def romano_wolf(t_obs: ArrayLike, t_star: ArrayLike) -> FloatArray:
     ``t_obs`` (k,) are observed studentized statistics, ``t_star`` (B x k) the centred
     studentized bootstrap statistics from one shared resampling scheme. Uses absolute
     values; adjusted p-values are monotone in |t_obs| and use (1 + count)/(B + 1).
-    Non-finite bootstrap statistics are treated as 0 (they never exceed a threshold).
+    ``NaN`` bootstrap entries are treated as 0 (never exceeding a threshold), while
+    ``+/-inf`` entries exceed any finite ``|t_obs|``; all-NaN columns raise ``ValueError``.
     """
     t = np.abs(np.asarray(t_obs, dtype=np.float64))
     ts = np.abs(np.asarray(t_star, dtype=np.float64))
@@ -70,7 +71,10 @@ def romano_wolf(t_obs: ArrayLike, t_star: ArrayLike) -> FloatArray:
         raise ValueError("t_star must have at least one bootstrap replication")
     if not np.all(np.isfinite(t)):
         raise ValueError("t_obs must be finite")
-    ts = np.where(np.isfinite(ts), ts, 0.0)
+    if ts.shape[1] > 0 and np.any(np.all(np.isnan(ts), axis=0)):
+        raise ValueError("t_star contains a column of all NaN values")
+    # NaN bootstrap replications are treated as 0; +/-inf exceed any finite |t_obs|.
+    ts = np.where(np.isnan(ts), 0.0, ts)
     b = ts.shape[0]
     order = np.argsort(-t, kind="stable")
     # Max over the remaining hypotheses r_s, ..., r_k: reverse cumulative max.
@@ -93,9 +97,33 @@ def model_confidence_set(
     import pandas as pd
     from arch.bootstrap import MCS
 
-    data = losses if isinstance(losses, pd.DataFrame) else np.asarray(losses, dtype=np.float64)
+    check_level(size, "size")
+    if isinstance(block, bool) or not isinstance(block, (int, np.integer)) or block < 1:
+        raise ValueError(f"block must be a positive integer, got {block}")
+    if isinstance(reps, bool) or not isinstance(reps, (int, np.integer)) or reps < 1:
+        raise ValueError(f"reps must be a positive integer, got {reps}")
+    arr = as_float_2d(losses, "losses", min_rows=2, min_cols=2)
+    # Guard against arch.bootstrap.MCS infinite loop when any pairwise loss difference has
+    # zero variance (identical or constant-offset columns produce NaN studentized diffs).
+    m = arr.shape[1]
+    for i in range(m):
+        for j in range(i + 1, m):
+            diff = arr[:, i] - arr[:, j]
+            mu = float(diff.mean())
+            var = float(np.mean((diff - mu) ** 2))
+            if zero_variance(var, mu):
+                raise ValueError(
+                    "losses contain identical or constant-difference columns; MCS is undefined"
+                )
+    data = losses if isinstance(losses, pd.DataFrame) else arr
     mcs = MCS(
-        data, size, reps=reps, block_size=block, method="max", bootstrap="stationary", seed=seed
+        data,
+        size,
+        reps=int(reps),
+        block_size=int(block),
+        method="max",
+        bootstrap="stationary",
+        seed=seed,
     )
     mcs.compute()
     pv = mcs.pvalues.iloc[:, 0]

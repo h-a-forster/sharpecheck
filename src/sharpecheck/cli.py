@@ -262,7 +262,7 @@ def _read_pair(path: Path, col1: str, col2: str) -> tuple[Any, Any]:
             f"note: dropped {dropped} row(s) with a missing value in either column",
             file=sys.stderr,
         )
-    return both[col1].to_numpy(dtype=float), both[col2].to_numpy(dtype=float)
+    return both.iloc[:, 0].to_numpy(dtype=float), both.iloc[:, 1].to_numpy(dtype=float)
 
 
 def _cmd_sr(args: argparse.Namespace) -> int:
@@ -353,7 +353,7 @@ def _cmd_mc(args: argparse.Namespace) -> int:
         print(f"run directory: {root.as_posix()}")
         return 0
     if args.action == "pilot":
-        print(json.dumps(runner.pilot(args.config, workers=args.workers), indent=2))
+        _print_json(runner.pilot(args.config, workers=args.workers))
         return 0
     out = report.build_report(args.config, args.out)
     print(f"report written to {out.as_posix()}")

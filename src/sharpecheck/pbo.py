@@ -153,8 +153,14 @@ def _design(
     """Combination mask, block pairs (b < b') and, for the IS and the OOS half, the (C, S)
     block indicators and (C, S(S-1)/2) indicators of pairs inside the half. Read-only, cached:
     they depend on S only (C(16, 8) = 12,870 rows)."""
-    if n_blocks < 2 or n_blocks % 2:
-        raise ValueError(f"n_blocks must be even and >= 2, got {n_blocks}")
+    if (
+        isinstance(n_blocks, bool)
+        or not isinstance(n_blocks, (int, np.integer))
+        or n_blocks < 2
+        or n_blocks % 2
+    ):
+        raise ValueError(f"n_blocks must be an even integer >= 2, got {n_blocks!r}")
+    n_blocks = int(n_blocks)
     combos = list(itertools.combinations(range(n_blocks), n_blocks // 2))
     mask = np.zeros((len(combos), n_blocks), dtype=bool)
     for c, blocks in enumerate(combos):
@@ -215,8 +221,8 @@ def logit_rank(rank: ArrayLike, n: int, *, omega_denom: OmegaDenom = "n_plus_1")
         raise ValueError(f"n must be >= 2, got {n}")
     _check_omega_denom(omega_denom)
     r = np.asarray(rank, dtype=np.float64)
-    if np.any(r < 1) or np.any(r > n):
-        raise ValueError(f"ranks must lie in [1, {n}]")
+    if not np.all(np.isfinite(r)) or np.any(r < 1) or np.any(r > n):
+        raise ValueError(f"ranks must be finite and lie in [1, {n}]")
     if omega_denom == "n_plus_1":
         return np.asarray(np.log(r / (n + 1 - r)), dtype=np.float64)
     with np.errstate(divide="ignore"):
@@ -553,6 +559,8 @@ def paper_panel(
     """
     if t < 2 or n < 2:
         raise ValueError(f"t and n must be >= 2, got t={t}, n={n}")
+    if not math.isfinite(sr_case):
+        raise ValueError(f"sr_case must be finite, got {sr_case}")
     if freq <= 0 or not math.isfinite(freq):
         raise ValueError(f"freq must be finite and positive, got {freq}")
     x = rng.standard_normal((t, n))
@@ -887,8 +895,14 @@ def run_figure6_study(
     """
     if reps < 1:
         raise ValueError(f"reps must be >= 1, got {reps}")
-    if n_blocks < 2 or n_blocks % 2:
-        raise ValueError(f"n_blocks must be even and >= 2, got {n_blocks}")
+    if (
+        isinstance(n_blocks, bool)
+        or not isinstance(n_blocks, (int, np.integer))
+        or n_blocks < 2
+        or n_blocks % 2
+    ):
+        raise ValueError(f"n_blocks must be an even integer >= 2, got {n_blocks!r}")
+    n_blocks = int(n_blocks)
     target_rows = tuple(FIGURE6_TABLE if rows is None else rows)
     units: list[tuple[str, dict[str, Any]]] = []
     for row in target_rows:
